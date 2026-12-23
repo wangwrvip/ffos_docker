@@ -2,7 +2,7 @@
 # 将应用目录打包为 .opkg（tar.gz），manifest.json 位于包根。
 # 用法：scripts/pack-app.sh <app-dir> <output.opkg>
 # 排除 .git、node_modules、frontend/node_modules、dist、.ffos-dev、*.opkg、
-# 本机凭据 fnos.host 以及本地开发/流程目录 .doc-kit、.superpowers；
+# 本机凭据 fnos.host 以及本地开发/流程目录 .claude、.doc-kit、.superpowers；
 # 拒绝未构建的服务占位符。
 set -euo pipefail
 
@@ -43,7 +43,7 @@ OUT_ABS="$(cd "$OUT_DIR" && pwd)/$(basename "$OUTPUT")"
   tar -czf "$OUT_ABS" \
     --exclude='.git' --exclude='node_modules' --exclude='frontend/node_modules' \
     --exclude='dist' --exclude='.ffos-dev' --exclude='*.opkg' \
-    --exclude='fnos.host' --exclude='.doc-kit' --exclude='.superpowers' \
+    --exclude='fnos.host' --exclude='.claude' --exclude='.doc-kit' --exclude='.superpowers' \
     -- "${entries[@]}"
 )
 
