@@ -99,7 +99,8 @@ func composeProjectDir(dataDir, name string) (string, bool) {
 }
 
 // managedComposeProject 判断项目是否为 managed：
-// 项目名合法且 <dataDir>/compose/<name>/docker-compose.yml 是普通文件（拒绝目录与符号链接）。
+// 项目目录必须是 composeRoot 下的真实目录（拒绝符号链接与普通文件），
+// 且 <dataDir>/compose/<name>/docker-compose.yml 是普通文件（拒绝目录与符号链接）。
 // 返回项目目录与文件路径；ok=false 表示非 managed（或名称非法）。
 func managedComposeProject(dataDir, name string) (dir, file string, ok bool) {
 	dir, valid := composeProjectDir(dataDir, name)
@@ -107,6 +108,12 @@ func managedComposeProject(dataDir, name string) (dir, file string, ok bool) {
 		return "", "", false
 	}
 	file = filepath.Join(dir, composeFileName)
+	// Lstat 不跟随符号链接：项目目录若是软链接（即使指向真实目录）也拒绝，
+	// 防止通过软链接把项目目录指向 composeRoot 之外。
+	dirInfo, err := os.Lstat(dir)
+	if err != nil || !dirInfo.IsDir() {
+		return dir, file, false
+	}
 	info, err := os.Lstat(file)
 	if err != nil || !info.Mode().IsRegular() {
 		return dir, file, false
@@ -128,16 +135,13 @@ func scanManagedComposeProjects(dataDir string) (map[string]*ComposeProject, err
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		// 仅接受合法项目名的真实目录（符号链接目录的 IsDir 为 false，天然被排除）。
-		if !composeProjectNameRe.MatchString(name) || !entry.IsDir() {
+		// 仅接受合法项目名，并复用与单项目请求一致的 Lstat 规则
+		// （目录必须是真实目录、docker-compose.yml 必须是普通文件），
+		// 避免扫描结果与动作/删除接口的 managed 判定不一致。
+		if !composeProjectNameRe.MatchString(name) {
 			continue
 		}
-		dir, ok := composeProjectDir(dataDir, name)
-		if !ok {
-			continue
-		}
-		info, statErr := os.Lstat(filepath.Join(dir, composeFileName))
-		if statErr != nil || !info.Mode().IsRegular() {
+		if _, _, ok := managedComposeProject(dataDir, name); !ok {
 			continue
 		}
 		projects[name] = &ComposeProject{
@@ -289,6 +293,11 @@ func (a *App) handleSaveComposeProject(w http.ResponseWriter, r *http.Request) {
 	// 0700 目录；MkdirAll 对已存在目录不修改权限。
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to create compose project directory")
+		return
+	}
+	// 拒绝把项目目录写成/穿过符号链接，避免写入 composeRoot 之外的文件。
+	if info, statErr := os.Lstat(dir); statErr != nil || !info.IsDir() {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "compose project directory must not be a symlink")
 		return
 	}
 	if err := writeComposeFile(dir, []byte(req.ComposeFile)); err != nil {

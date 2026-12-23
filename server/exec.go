@@ -344,17 +344,26 @@ func (a *App) handleExecWS(w http.ResponseWriter, r *http.Request) {
 	var (
 		// stream 是附加后的 Docker exec 双向流。
 		stream *ExecStream
+		// closeOnce 保证 exec 流只关闭一次；读循环与主流程可能并发触发清理。
+		closeOnce sync.Once
 		// pumpDone 在流读取转发协程退出后关闭。
 		pumpDone chan struct{}
 		// readerDone 在 WebSocket 客户端读循环退出后关闭。
 		readerDone chan struct{}
 	)
-	// 清理：取消上下文 → 关闭 exec 流 → 关闭 WebSocket → 等待协程退出 → 删除会话。
+	// closeStream 关闭 exec 底层流（可安全重复调用）。
+	// 关闭后阻塞中的 Read/Write 会立即返回错误，避免主循环卡死在 stream.Write。
+	closeStream := func() {
+		closeOnce.Do(func() {
+			if stream != nil {
+				_ = stream.Close()
+			}
+		})
+	}
+	// 清理：取消上下文 → 关闭 exec 流（唤醒读写方）→ 关闭 WebSocket → 等待协程退出 → 删除会话。
 	defer func() {
 		cancel()
-		if stream != nil {
-			_ = stream.Close()
-		}
+		closeStream()
 		writer.close()
 		if pumpDone != nil {
 			<-pumpDone
@@ -386,6 +395,13 @@ func (a *App) handleExecWS(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer close(readerDone)
 		defer close(messages)
+		// 客户端断开/读失败后必须取消上下文并关闭 exec 流：
+		// 主循环可能正阻塞在 stream.Write（Docker 端暂不可写），仅靠关闭 WebSocket
+		// 无法解除阻塞；关闭 exec 流可让 Write 立即返回并驱动主循环退出。
+		defer func() {
+			cancel()
+			closeStream()
+		}()
 		for {
 			_, data, readErr := conn.ReadMessage()
 			if readErr != nil {

@@ -362,6 +362,98 @@ func TestExecWSBidirectional(t *testing.T) {
 	}
 }
 
+// blockingExecRWC 模拟一个 Write 会一直阻塞直到 Close 的 exec 流，
+// 用于验证客户端断开时服务端会主动关闭流、释放阻塞中的主循环。
+type blockingExecRWC struct {
+	// closeOnce 保证 closed 只关闭一次。
+	closeOnce sync.Once
+	// closed 在 Close 时关闭，用于唤醒阻塞中的 Read/Write。
+	closed chan struct{}
+	// writeStarted 在首次 Write 开始时关闭，通知测试主循环已进入写操作。
+	writeStarted chan struct{}
+	// writeOnce 保证 writeStarted 只关闭一次。
+	writeOnce sync.Once
+}
+
+// newBlockingExecRWC 构造阻塞流测试桩。
+func newBlockingExecRWC() *blockingExecRWC {
+	return &blockingExecRWC{
+		closed:       make(chan struct{}),
+		writeStarted: make(chan struct{}),
+	}
+}
+
+// Read 阻塞直到 Close 后返回 EOF。
+func (b *blockingExecRWC) Read(_ []byte) (int, error) {
+	<-b.closed
+	return 0, io.EOF
+}
+
+// Write 发出 writeStarted 信号后阻塞直到 Close，返回关闭错误。
+func (b *blockingExecRWC) Write(_ []byte) (int, error) {
+	b.writeOnce.Do(func() { close(b.writeStarted) })
+	<-b.closed
+	return 0, io.ErrClosedPipe
+}
+
+// Close 关闭流并唤醒所有阻塞调用；可重复调用。
+func (b *blockingExecRWC) Close() error {
+	b.closeOnce.Do(func() { close(b.closed) })
+	return nil
+}
+
+// TestExecWSClientDisconnectClosesStream 验证客户端在服务端正写入 exec 流时断开：
+// 读循环退出会取消上下文并关闭 exec 流，使阻塞中的 stream.Write 退出并被清理，
+// 不会让主循环永久卡死或泄漏会话。
+func TestExecWSClientDisconnectClosesStream(t *testing.T) {
+	rwc := newBlockingExecRWC()
+	execAPI := &fakeExecAPI{
+		attachFunc: func(ctx context.Context, execID string, tty bool) (*ExecStream, error) {
+			return &ExecStream{rwc: rwc, tty: true}, nil
+		},
+	}
+	app := NewApp(&fakeDockerAPI{}, t.TempDir(), t.TempDir(), WithExecAPI(execAPI))
+	app.execRegistry.Add(ExecSession{
+		ExecID:      "e1",
+		ContainerID: "c1",
+		Owner:       "admin",
+		TTY:         true,
+	})
+	srv := httptest.NewServer(app.Handler())
+	defer srv.Close()
+
+	conn := dialAdminWS(t, srv.URL, "/api/exec/e1")
+	// 发送 input 让主循环进入 handleExecClientMessage → stream.Write 并阻塞。
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "stuck"}); err != nil {
+		t.Fatalf("send input frame: %v", err)
+	}
+	select {
+	case <-rwc.writeStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream.Write was not called")
+	}
+
+	// 客户端断开：服务端必须关闭 exec 流，解除 Write 阻塞并删除会话。
+	if err := conn.Close(); err != nil {
+		t.Fatalf("close websocket: %v", err)
+	}
+	select {
+	case <-rwc.closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("exec stream was not closed after client disconnect")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, ok := app.execRegistry.Get("e1"); !ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("exec session e1 was not removed after client disconnect")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // TestExecWSRejectsUnknownOrForeignSession 验证附加 exec 会话的访问控制：
 // 不存在的会话返回 404 EXEC_NOT_FOUND；其他 owner 的会话返回 403 FORBIDDEN 且不删除会话。
 func TestExecWSRejectsUnknownOrForeignSession(t *testing.T) {

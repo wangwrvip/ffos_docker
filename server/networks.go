@@ -137,7 +137,7 @@ func (a *App) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCreateNetwork 处理 POST /api/networks：
-// 严格解码并校验请求后调用 Docker POST /networks，成功返回 201 {"id": "..."}。
+// 严格解码并校验请求后调用 Docker POST /networks/create，成功返回 201 {"id": "..."}。
 func (a *App) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 	var req CreateNetworkRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -151,7 +151,8 @@ func (a *App) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var resp dockerNetworkCreateResponse
-	if err := a.docker.Post(r.Context(), "/networks", dockerReq, &resp); err != nil {
+	// Docker Engine API 创建网络端点为 POST /networks/create（POST /networks 会返回 404）。
+	if err := a.docker.Post(r.Context(), "/networks/create", dockerReq, &resp); err != nil {
 		dockerError(w, err)
 		return
 	}

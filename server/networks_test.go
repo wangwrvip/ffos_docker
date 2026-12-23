@@ -114,8 +114,8 @@ func TestCreateNetworkValidationAndMapping(t *testing.T) {
 			t.Fatalf("response id = %q, want net-123", resp.ID)
 		}
 		calls := docker.snapshotCalls()
-		if len(calls) != 1 || calls[0].Method != http.MethodPost || calls[0].Path != "/networks" {
-			t.Fatalf("docker calls = %+v, want single POST /networks", calls)
+		if len(calls) != 1 || calls[0].Method != http.MethodPost || calls[0].Path != "/networks/create" {
+			t.Fatalf("docker calls = %+v, want single POST /networks/create", calls)
 		}
 		raw, err := json.Marshal(calls[0].Body)
 		if err != nil {
@@ -154,8 +154,8 @@ func TestCreateNetworkValidationAndMapping(t *testing.T) {
 			t.Fatalf("status = %d, want 201 (body=%q)", rec.Code, rec.Body.String())
 		}
 		calls := docker.snapshotCalls()
-		if len(calls) != 1 || calls[0].Path != "/networks" {
-			t.Fatalf("docker calls = %+v, want single POST /networks", calls)
+		if len(calls) != 1 || calls[0].Path != "/networks/create" {
+			t.Fatalf("docker calls = %+v, want single POST /networks/create", calls)
 		}
 		raw, err := json.Marshal(calls[0].Body)
 		if err != nil {

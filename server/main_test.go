@@ -88,6 +88,14 @@ func TestConfigListenUnixSocket(t *testing.T) {
 	if ln.Addr().String() != sockPath {
 		t.Fatalf("listener address = %q, want %q", ln.Addr().String(), sockPath)
 	}
+	// Unix socket 必须为 0600，防止本机其他用户绕过网关伪造 X-Ffos-Role 管理员头。
+	info, err := os.Lstat(sockPath)
+	if err != nil {
+		t.Fatalf("lstat socket: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("socket perm = %o, want 600", got)
+	}
 }
 
 // TestConfigListenTCP 验证未设置 socket 时监听 127.0.0.1:<port>。

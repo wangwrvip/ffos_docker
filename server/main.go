@@ -65,7 +65,8 @@ func loadConfigFromEnv(getenv func(string) string) config {
 }
 
 // listen 根据配置创建监听器：
-//   - 设置了 FFOS_APP_SOCKET 时创建 Unix socket（自动建目录并删除陈旧 socket 文件）；
+//   - 设置了 FFOS_APP_SOCKET 时创建 Unix socket（自动建目录并删除陈旧 socket 文件），
+//     并把 socket 权限收紧为 0600，确保只有属主（ffos 网关进程用户）能连接；
 //   - 否则监听 127.0.0.1:<port>。
 func (c config) listen() (net.Listener, error) {
 	if c.socketPath != "" {
@@ -74,7 +75,17 @@ func (c config) listen() (net.Listener, error) {
 		}
 		// 删除上次运行残留的 socket 文件；不存在时的错误无需处理。
 		_ = os.Remove(c.socketPath)
-		return net.Listen("unix", c.socketPath)
+		ln, err := net.Listen("unix", c.socketPath)
+		if err != nil {
+			return nil, err
+		}
+		// 应用仅凭网关注入的 X-Ffos-* 头判断管理员身份，若 socket 对本机其他用户可读写，
+		// 对方可绕过网关直接伪造管理员角色；因此必须收紧为仅属主可访问（0600）。
+		if err := os.Chmod(c.socketPath, 0o600); err != nil {
+			_ = ln.Close()
+			return nil, err
+		}
+		return ln, nil
 	}
 	return net.Listen("tcp", "127.0.0.1:"+c.port)
 }

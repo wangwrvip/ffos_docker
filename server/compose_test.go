@@ -215,6 +215,82 @@ func TestListComposeProjectsManagedAndDiscovered(t *testing.T) {
 	}
 }
 
+// TestComposeRejectsSymlinkProjectDirectory 验证符号链接项目目录不会被当作 managed 项目：
+//   - 扫描列表忽略该目录；
+//   - 动作/删除接口返回 400 COMPOSE_NOT_MANAGED；
+//   - 保存接口拒绝穿过符号链接写入外部目录，原外部文件保持不变。
+func TestComposeRejectsSymlinkProjectDirectory(t *testing.T) {
+	dataDir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.MkdirAll(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outside, composeFileName)
+	if err := os.WriteFile(outsideFile, []byte(composeTestFileContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	composeDir := filepath.Join(dataDir, "compose")
+	if err := os.MkdirAll(composeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(composeDir, "linked")
+	if err := os.Symlink(outside, linkDir); err != nil {
+		t.Fatalf("create symlink: %v", err)
+	}
+
+	if _, _, ok := managedComposeProject(dataDir, "linked"); ok {
+		t.Fatal("managedComposeProject accepted symlink project directory")
+	}
+	projects, err := scanManagedComposeProjects(dataDir)
+	if err != nil {
+		t.Fatalf("scanManagedComposeProjects: %v", err)
+	}
+	if _, exists := projects["linked"]; exists {
+		t.Fatal("scanManagedComposeProjects listed symlink project directory")
+	}
+
+	docker := &fakeDockerAPI{
+		getFunc: func(ctx context.Context, path string, out any) error {
+			return decodeFixture(out, `[]`)
+		},
+	}
+	app := NewApp(docker, dataDir, "", WithComposeRunner(&fakeComposeRunner{}))
+	rec := serveAdmin(t, app, http.MethodGet, "/api/compose", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status = %d, want 200 (body=%q)", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), `"linked"`) {
+		t.Fatalf("list response should not contain symlink project: %q", rec.Body.String())
+	}
+
+	rec = serveAdmin(t, app, http.MethodPost, "/api/compose/linked/up", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("action status = %d, want 400 (body=%q)", rec.Code, rec.Body.String())
+	}
+	if code, _ := decodeErrorEnvelope(t, rec.Body.Bytes()); code != "COMPOSE_NOT_MANAGED" {
+		t.Fatalf("action error code = %q, want COMPOSE_NOT_MANAGED", code)
+	}
+
+	body, err := json.Marshal(map[string]string{
+		"name":        "linked",
+		"composeFile": "services:\n  app:\n    image: busybox\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = serveAdmin(t, app, http.MethodPost, "/api/compose", string(body))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("save status = %d, want 400 (body=%q)", rec.Code, rec.Body.String())
+	}
+	got, err := os.ReadFile(outsideFile)
+	if err != nil {
+		t.Fatalf("read outside file: %v", err)
+	}
+	if string(got) != composeTestFileContent {
+		t.Fatalf("outside compose file overwritten via symlink: %q", string(got))
+	}
+}
+
 // TestSaveComposeProjectWritesFile 验证 POST /api/compose：
 //   - 合法请求写入 dataDir/compose/<name>/docker-compose.yml，目录 0700、文件 0600；
 //   - 非法项目名、空/空白内容、超过 1 MiB 的内容返回 400 BAD_REQUEST 且不创建项目文件；
