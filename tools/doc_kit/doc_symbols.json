@@ -3,27 +3,27 @@
     {
       "doc": "README.md",
       "symbols": [
-        {"name": "go.mod", "type": "file", "file": "go.mod"},
         {"name": "manifest.json", "type": "file", "file": "manifest.json"},
         {"name": "icon.svg", "type": "file", "file": "icon.svg"},
-        {"name": "ui/index.html", "type": "file", "file": "ui/index.html"},
-        {"name": "ui/app.js", "type": "file", "file": "ui/app.js"},
         {"name": "server/main.go", "type": "file", "file": "server/main.go"},
-        {"name": "server/main_test.go", "type": "file", "file": "server/main_test.go"},
+        {"name": "frontend/package.json", "type": "file", "file": "frontend/package.json"},
         {"name": "scripts/pack-app.sh", "type": "file", "file": "scripts/pack-app.sh"},
         {"name": "Makefile", "type": "file", "file": "Makefile"},
-        {"name": "bin/server", "type": "file", "file": "bin/server"}
+        {"name": "docs/开发文档/详细设计/docker/README.md", "type": "file", "file": "docs/开发文档/详细设计/docker/README.md"},
+        {"name": "docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md", "type": "file", "file": "docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md"}
       ]
     },
     {
       "doc": "docs/开发文档/概要设计.md",
       "symbols": [
-        {"name": "newHandler", "type": "function", "file": "server/main.go"},
+        {"name": "NewApp", "type": "function", "file": "server/app.go"},
+        {"name": "DockerClient", "type": "regex", "file": "server/dockerclient.go", "pattern": "type DockerClient struct"},
         {"name": "main", "type": "function", "file": "server/main.go"},
         {"name": "defaultPort", "type": "variable", "file": "server/main.go"},
-        {"name": "TestHelloHandler", "type": "function", "file": "server/main_test.go"},
         {"name": "FFOS_APP_SOCKET", "type": "regex", "file": "server/main.go", "pattern": "\"FFOS_APP_SOCKET\""},
-        {"name": "FFOS_APP_PORT", "type": "regex", "file": "server/main.go", "pattern": "\"FFOS_APP_PORT\""}
+        {"name": "FFOS_APP_PORT", "type": "regex", "file": "server/main.go", "pattern": "\"FFOS_APP_PORT\""},
+        {"name": "FFOS_APP_DATA_DIR", "type": "regex", "file": "server/main.go", "pattern": "\"FFOS_APP_DATA_DIR\""},
+        {"name": "FFOS_DOCKER_SOCKET", "type": "regex", "file": "server/main.go", "pattern": "\"FFOS_DOCKER_SOCKET\""}
       ]
     }
   ]

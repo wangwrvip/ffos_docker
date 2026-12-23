@@ -1,17 +1,33 @@
-APP_ID := com.example.app
+APP_ID := com.ffos.docker
 
-.PHONY: build test pack clean
+.PHONY: build test web-install web-build web-test pack clean
 
+# 构建 Go 后端到 bin/server（静态编译，关闭 CGO）。
 build:
 	mkdir -p bin
 	CGO_ENABLED=0 go build -trimpath -o bin/server ./server
 
+# 运行后端 Go 单元测试。
 test:
 	CGO_ENABLED=0 go test ./...
 
-pack: build
+# 安装前端依赖（按 package-lock.json 精确安装）。
+web-install:
+	cd frontend && npm ci
+
+# 构建前端生产资源到 ../ui（被 Go 后端静态托管）。
+web-build:
+	cd frontend && npm run build
+
+# 前端类型检查（vue-tsc --noEmit）。
+web-test:
+	cd frontend && npm run type-check
+
+# 打包应用：先构建前端与后端，再生成 dist/<APP_ID>.opkg。
+pack: web-build build
 	mkdir -p dist
 	./scripts/pack-app.sh . dist/$(APP_ID).opkg
 
+# 清理构建产物与本机依赖目录。
 clean:
-	rm -rf bin dist
+	rm -rf bin dist ui frontend/node_modules

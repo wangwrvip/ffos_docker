@@ -1,131 +1,77 @@
-# ffos 独立应用模板
+# ffos Docker 管理应用（com.ffos.docker）
 
-这是一个可在 ffos 仓库之外独立开发、构建、测试、打包的 Go 服务应用工程模板。
-它只依赖 ffos 公开应用契约（`manifest.json`、`.opkg`、环境变量、统一网关与 Host Bridge），
-不引用 ffos 内部 Go 包。
+`ffos_docker` 是 ffos 平台上的独立 Docker 管理应用：Vue 3 + TypeScript + Vite 前端（源码 `frontend/`，构建产物 `ui/`）与 Go 后端（`server/`）打包为 `.opkg`，安装后在 ffos 桌面的 iframe 窗口中运行。应用以专用非特权用户运行，通过 manifest `permissions: ["docker"]` 获得 `docker` 组权限访问 `/var/run/docker.sock`；需要 root 的 Docker daemon 设置由 ffos 主仓管理员 API 代为执行。
 
-## 复制使用
+完整模块设计、接口协议与数据流见 [docs/开发文档/详细设计/docker/README.md](docs/开发文档/详细设计/docker/README.md)，需求与验收见 [docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md](docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md)。
 
-```bash
-cp -r app-template ~/my-ffos-app
-cd ~/my-ffos-app
-```
+## 功能范围
 
-然后把 `manifest.json` 中的 `id`/`name`、`go.mod` 模块名与 `Makefile` 的 `APP_ID` 改成自己的值。
-也可以直接使用 CLI 生成工程：
+- **容器**：列表、详情、创建、启动/停止/重启、删除、日志流式查看、exec 交互终端（支持 resize）、一次性资源统计。
+- **镜像**：列表、拉取（WebSocket 进度流）、删除、清理。
+- **Compose 项目**：创建/保存 compose 文件、列表、up/down/stop/start/restart/build、日志流、删除；仅 ffos 数据目录下托管的项目可执行动作。
+- **网络**：列表、创建、删除。
+- **系统信息与设置**：展示 Docker 版本、API 版本、存储驱动、data-root、镜像源；设置页通过 ffos 平台 API 读写 `daemon.json` 白名单字段（`registry-mirrors`、`proxies`、`data-root`、`live-restore`）。
+- **权限**：应用后端所有接口仅管理员可用（`X-Ffos-Role=admin`，由 ffos 网关注入，不信任客户端自带头）。
 
-```bash
-ffos-app init myapp --id com.example.myapp --name "My App" --kind service
-```
+## 前置条件
 
-## 目录结构
+- Docker Engine ≥ 20.10（API ≥ 1.41），宿主机存在 `/var/run/docker.sock`。
+- 宿主机存在 `docker` 组；ffos 安装带 `permissions: ["docker"]` 的应用时校验该组与 socket，并在 systemd 单元注入 `SupplementaryGroups=docker`。
+- `docker compose` v2 CLI（缺失时仅 Compose 功能返回 503 `COMPOSE_UNAVAILABLE`，其余功能不受影响）。
+- 构建后端：Go 1.22+。
+- 构建前端：Node ≥ 18（仅构建与类型检查需要，运行时不需要 Node）。
+- 本机开发调试需要 ffos 主仓构建出的 `ffos-app`（`make -C ../ffos ffos-app`）。
 
-```text
-.
-├─ go.mod                  # 独立 Go module（仅标准库）
-├─ manifest.json           # 应用清单 schemaVersion 1
-├─ icon.svg                # 桌面图标
-├─ ui/                     # 前端页面，使用相对路径加载资源
-├─ server/                 # Go 服务入口（监听 Unix socket 或 127.0.0.1 端口）
-├─ Makefile                # build / test / pack / clean
-├─ scripts/pack-app.sh     # 独立打包脚本，不依赖 ffos 仓库
-└─ app-key.json            # 平台方签发后放入应用根目录（模板不预置）
-```
-
-## 构建与测试
+## 构建、测试与打包
 
 ```bash
-make test     # go test ./...
-make build    # 生成 bin/server
+make web-install   # 安装前端依赖（npm ci）
+make web-test      # 前端类型检查（vue-tsc --noEmit）
+make web-build     # 构建前端资源到 ui/
+make build         # 构建 Go 后端到 bin/server
+make test          # 运行后端 Go 测试
+make pack          # 构建前后端并生成 dist/com.ffos.docker.opkg
+make clean         # 清理 bin、dist、ui 与 frontend/node_modules
 ```
 
-`bin/server` 初始是占位脚本，执行 `make build` 后会被真实二进制覆盖；
-`pack` 会拒绝打包仍是占位脚本的工程。
+`make pack` 调用的 `scripts/pack-app.sh` 以包根形式打入 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等运行所需文件，并排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、本机凭据 `fnos.host` 以及本地流程目录 `.doc-kit`、`.superpowers`；若 `bin/server` 仍是未构建的占位脚本会拒绝打包。
 
-## 本地调试（ffos-app dev）
+## 本地开发与冒烟
 
 ```bash
-ffos-app dev . --listen 127.0.0.1:18090
-# 浏览器访问 http://127.0.0.1:18090/apps/com.example.app/
+# 在应用根目录启动（ffos-app 位于相邻 ffos 主仓）
+../ffos/build/ffos-app dev . --listen 127.0.0.1:18090 --no-browser
+
+# 验证后端系统信息接口（dev 模式默认注入管理员身份头）
+curl -sS http://127.0.0.1:18090/apps/com.ffos.docker/api/system/info
+
+# 浏览器打开应用页面
+# http://127.0.0.1:18090/apps/com.ffos.docker/
 ```
 
-`dev` 会：
+`ffos-app dev` 不做登录与 CSRF 校验，仅限本机开发调试，不能用于生产。运行时可通过环境变量覆盖配置：`FFOS_APP_SOCKET`（Unix socket 监听路径，优先于端口）、`FFOS_APP_PORT`（默认 `18090`）、`FFOS_APP_DATA_DIR`（Compose 项目文件目录，默认 `data`）、`FFOS_DOCKER_SOCKET`（默认 `/var/run/docker.sock`）。
 
-1. 校验应用目录；
-2. 启动 `bin/server`，注入 `FFOS_APP_ID`、`FFOS_APP_DATA_DIR`（默认 `.ffos-dev/data`）、
-   `FFOS_APP_CONFIG_DIR`（默认 `.ffos-dev/config`）、`FFOS_APP_SOCKET`（默认 `.ffos-dev/run/app.sock`），
-   或 TCP 模式下注入 `FFOS_APP_PORT`；
-3. 把 `/apps/<id>/*` 代理到上游（剥离前缀、保留 query），清洗客户端 `Cookie`/`X-Ffos-*`/`X-Forwarded-*`/`Forwarded`，
-   注入模拟身份头 `X-Ffos-User-Id`、`X-Ffos-User`、`X-Ffos-Role`、`X-Ffos-App-Id` 与 `X-Forwarded-Prefix`；
-4. 支持 HTTP 与 WebSocket；上游不可用返回 502 JSON 错误信封；Ctrl-C 退出并清理子进程与运行目录。
+## 安装授权（app-key.json）
 
-`ffos-app dev` 不做登录/CSRF 校验，仅限本机开发调试，不能用于生产。
+ffos 安装应用时校验开发者向平台方申请的 `app-key.json`：该文件由平台方用离线 Ed25519 私钥为 `id=com.ffos.docker`、`name=Docker 管理` 签发后放入工程根，打包时原样进入 `.opkg`。
 
-## 应用授权 key（app-key.json）
+- **平台私钥绝不能提交到仓库或放入应用目录**；`app-key.json` 是公开签名文件，不包含私钥。
+- 缺失 `app-key.json` 时 `ffos-app validate` 与 `make pack` 仍可运行，但上传到 ffos 安装会返回 403 `APP_KEY_INVALID`。
+- 签发与校验命令见 ffos 主仓 `docs/app-dev/guide.md`；本仓不预置任何平台私钥，也绝不提交平台私钥。
 
-ffos 安装应用时必须校验开发者向平台方申请的应用授权 key：`app-key.json`
-由平台方用离线保管的 Ed25519 私钥签发，绑定 `manifest.json` 的 `id` 与 `name`。
-模板本身不预置 `app-key.json`，也不包含任何平台私钥。
+## 设置 API 依赖
 
-```bash
-# 平台方初始化平台密钥对（只做一次；私钥 0600 离线保管）
-ffos-app keygen --private /root/ffos-platform.key --public /root/ffos-platform.pub
-# 将标准输出中的 app_public_key = "..." 行写入 ffos 的 /etc/ffos/config.toml 并重启
+设置页需要 ffos 主仓提供管理员接口 `GET/PATCH /api/v1/docker/settings`（管理员会话 + `PATCH` 需 `X-CSRF-Token`；ffos 侧校验白名单字段、原子写入 `/etc/docker/daemon.json`、重启 `docker.service` 并记录审计）。
 
-# 开发者提交 manifest（id + name）申请后，平台方一条命令签发（无需应用目录或 manifest 文件）
-ffos-app sign --key /root/ffos-platform.key --id <manifest.id> --name "<manifest.name>" --out /root/ffos-platform
-# --out 传目录：输出 <目录>/<manifest.id>/app-key.json，目录不存在自动创建
-# 不传 --out：当前目录生成 app-key.json；也可传以 .json 结尾的具体文件路径
-# 同时追加/更新私钥同目录授权列表 app-key-list.json（可用 --list 覆盖）；--manifest 模式仍兼容
-# 开发者将 app-key.json 放到应用工程根目录，再校验与打包
-ffos-app validate .
-make pack
-```
-
-- 一个应用一枚 key，绑定 `manifest.id + manifest.name`（逐字节匹配）；同一 `id/name`
-  的不同 `version` 共用原 key，修改 `id` 或 `name` 后必须重新申请签发。
-- `app-key.json` 是公开签名文件，可按需随工程版本管理；**平台私钥绝不能提交到仓库或发给开发者**。
-- 平台方每次签发会把公开记录（`appId`、`appName`、`alg`、`keyFile`、`authorizedAt`、`signature`）追加/更新到 `app-key-list.json`（默认平台私钥同目录，同一 `appId+appName` 原地更新），便于集中查看已授权应用。
-- 缺失 `app-key.json` 仍可通过 `ffos-app validate` 与 `make pack`（方便开发期），但上传到
-  ffos 安装时会返回 403 `APP_KEY_INVALID`；ffos 未配置 `app_public_key` 时安装返回 403
-  `APP_KEY_UNCONFIGURED`。
-- 授权只校验安装准入与 `id/name` 绑定，不对包内容签名；持有同 `id/name` 合法 key 的包替换不在本期防护范围。
+- 在完整 ffos 平台中，设置页可读写 daemon 配置。
+- 在 `ffos-app dev` 或平台未提供该接口时（404/不可用），设置页自动降级为只读展示 `/api/system/info` 信息，不阻塞容器、镜像、Compose 与网络页面。
 
 ## 打包与安装
 
 ```bash
 make pack
-# 等价于：ffos-app pack . dist/com.example.app.opkg
+# 生成 dist/com.ffos.docker.opkg
 ffos-app validate .
 ```
 
-把生成的 `.opkg` 上传到 ffos 应用中心安装，安装后访问 `/apps/<id>/`。
-`pack` 会把应用根目录的 `app-key.json` 原样打入包根；打包自动排除 `.git/`、`node_modules/`、`dist/`、`.ffos-dev/`、`*.opkg`。
-
-静态应用（无 `server` 与 `service`）可直接用 `ui/` 目录实现页面：
-
-```bash
-ffos-app init mystatic --id com.example.static --name "Static App" --kind static
-```
-
-## 对接约定
-
-- 服务应用只监听 `FFOS_APP_SOCKET`（Unix socket）或 `127.0.0.1:$FFOS_APP_PORT`，不要绑定公网地址。
-- 工作目录是应用安装目录；读取前端文件请使用相对路径（如 `./ui/index.html`）。
-- 页面与接口位于 `/apps/<id>/` 子路径下，前端资源与 API 请求必须使用相对路径。
-- Host Bridge 消息（postMessage，`v: 1`）：
-  - `ffos:context`（应用 → 桌面，请求上下文）；
-  - `ffos:window.setTitle`、`ffos:notify`、`ffos:resize`、`ffos:open`（应用 → 桌面）。
-- 应用数据写入 `FFOS_APP_DATA_DIR`，配置写入 `FFOS_APP_CONFIG_DIR`，不要写入程序目录。
-
-## 常见错误
-
-| 现象 | 处理 |
-| --- | --- |
-| `validate` 报 `ui/index.html` 缺失 | 静态应用必须有 `ui/index.html` |
-| `validate` 报 `service.command[0]` 不可执行 | 先执行 `make build`，并保持 `bin/server` 可执行权限 |
-| `pack` 报未构建占位脚本 | 先执行 `make build` |
-| 安装返回 403 `APP_KEY_INVALID` | 应用到平台方申请并签发 `app-key.json`，放到工程根后重新打包；确认 `appId/appName` 与 manifest 一致 |
-| 安装返回 403 `APP_KEY_UNCONFIGURED` | ffos 未配置 `app_public_key`，让平台管理员用 `ffos-app keygen` 生成并写入配置后重启 |
-| 页面样式/脚本/接口 404 | 使用相对路径（`./app.js`、`api/hello`），不要以 `/` 开头 |
-| 上游 502 | 检查 `bin/server` 是否构建成功、日志是否有监听失败 |
+将生成的 `.opkg` 上传到 ffos 应用中心安装（安装时需通过 `app-key.json` 授权校验与宿主机 `docker` 组/socket 检查），安装后访问 `/apps/com.ffos.docker/`。应用接口与静态资源均使用相对路径，适配 ffos 网关子路径。

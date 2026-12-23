@@ -16,6 +16,7 @@
 负责：
 
 - 应用清单（`com.ffos.docker`，`schemaVersion: 2`，`permissions: ["docker"]`）、打包与本地调试。
+- 打包：`make pack` 依赖前端构建产物 `ui/` 与 Go 后端 `bin/server`，生成 `dist/com.ffos.docker.opkg`；包根包含 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等，排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、`fnos.host`、`.doc-kit`、`.superpowers`。
 - 容器：列表、详情、创建、启动、停止、重启、删除、日志流、exec 终端、一次性资源统计。
 - 镜像：列表、拉取（进度流）、删除、清理。
 - Compose 项目：创建/保存 compose 文件、列表、up/down/stop/start/restart/build、日志流、删除。
@@ -146,16 +147,14 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 | GET | `/api/containers?all=1` | 容器列表（id/name/image/state/status/created/ports/labels/composeProject） |
 | POST | `/api/containers` | 创建容器：`{name,image,cmd?,entrypoint?,env?,ports?,volumes?,restartPolicy?,network?,labels?,memory?,nanoCpus?}` → `{id}` |
 | GET | `/api/containers/{id}` | 容器 inspect 摘要（含 config/env/mounts/network/state） |
-| POST | `/api/containers/{id}/start` | 启动容器 |
-| POST | `/api/containers/{id}/stop?t=10` | 停止容器 |
-| POST | `/api/containers/{id}/restart?t=10` | 重启容器 |
+| POST | `/api/containers/{id}/{action}` | `action` ∈ `start`/`stop`/`restart`（其余返回 404 `NOT_FOUND`）；`stop`/`restart` 支持 `?t=0..300`；成功返回 204 |
 | DELETE | `/api/containers/{id}?force=0` | 删除容器 |
 | GET | `/api/containers/{id}/stats` | 一次性资源统计：CPU%、内存用量/上限/%、网络 rx/tx、块 IO、PIDs |
-| WS | `/api/containers/{id}/logs?follow=1&tail=200&timestamps=0&stdout=1&stderr=1` | 日志流 |
+| WS | `/api/containers/{id}/logs?follow=1&tail=200&timestamps=0&stdout=1&stderr=1` | 日志流（GET 升级 WebSocket） |
 | POST | `/api/containers/{id}/exec` | 创建 exec：`{cmd:["/bin/sh"],tty:true,env?:[]}` → `{id:"<execID>"}` |
 | WS | `/api/exec/{execId}` | 附加 exec 终端（见下节协议） |
 | GET | `/api/images` | 镜像列表（id/repoTags/repoDigests/size/created/containers） |
-| WS | `/api/images/pull?image=<ref>` | 拉取镜像并推送进度 |
+| WS | `/api/images/pull?image=<ref>` | 拉取镜像并推送进度（GET 升级 WebSocket，握手前校验镜像引用） |
 | POST | `/api/images/remove` | 删除镜像：`{id:"<镜像id或引用>",force?:false}` |
 | POST | `/api/images/prune` | 清理镜像：`{all?:true}` → `{spaceReclaimed:N}` |
 | GET | `/api/networks` | 网络列表 |
@@ -163,9 +162,9 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 | DELETE | `/api/networks/{id}` | 删除网络 |
 | GET | `/api/compose` | 项目列表（见下方 managed 规则）：`{name, managed, composeFile, containers[], runningCount}` |
 | POST | `/api/compose` | 创建/保存 managed 项目：`{name,composeFile}`（写入 `FFOS_APP_DATA_DIR/compose/<name>/docker-compose.yml`） |
-| POST | `/api/compose/{name}/{action}` | 仅 managed 项目；action ∈ `up`/`down`/`stop`/`start`/`restart`/`build`；非 managed 返回 `400 COMPOSE_NOT_MANAGED`；返回 `{exitCode,stdout,stderr}` |
-| WS | `/api/compose/{name}/logs?follow=1&tail=200` | Compose 项目日志流（仅 managed 项目；非 managed 返回 400 `COMPOSE_NOT_MANAGED`） |
-| DELETE | `/api/compose/{name}?files=1` | 仅 managed 项目：先 `down`，`files=1` 时删除项目目录 |
+| POST | `/api/compose/{name}/{action}` | 仅 managed 项目；action ∈ `up`/`down`/`stop`/`start`/`restart`/`build`；非 managed 返回 `400 COMPOSE_NOT_MANAGED`；命令正常结束（含非零退出码）返回 `200 {exitCode,stdout,stderr}`；单次动作超时 120s，启动失败/超时返回 `502 COMPOSE_FAILED` |
+| WS | `/api/compose/{name}/logs?follow=1&tail=200` | Compose 项目日志流（GET 升级 WebSocket；仅 managed 项目，非 managed 返回 400 `COMPOSE_NOT_MANAGED`；合并 stdout/stderr，`stream` 固定 `stdout`） |
+| DELETE | `/api/compose/{name}?files=1` | 仅 managed 项目：`down` 正常结束后返回 `200 {exitCode,stdout,stderr}`，`files=1` 时删除项目目录（含 down 非零退出码）；执行失败/超时返回 `502 COMPOSE_FAILED` 且保留目录 |
 
 Compose 项目规则（决策）：
 
@@ -174,7 +173,7 @@ Compose 项目规则（决策）：
 
 WebSocket 协议：
 
-- **日志**（容器/Compose）：服务端→客户端文本帧 JSON `{type:"log",stream:"stdout"|"stderr",text:"<一行>"}`、`{type:"error",code,message}`、`{type:"end"}` 后正常关闭；客户端可发 `{type:"close"}`。Docker 日志流 `Tty=false` 时按 8 字节头（streamType 1/2 + 4 字节大端长度）解复用；`Tty=true` 时全按 stdout。单行超过 64 KiB 截断。Docker `tail` 范围 0–5000。
+- **日志**（容器/Compose）：服务端→客户端文本帧 JSON `{type:"log",stream:"stdout"|"stderr",text:"<一行>"}`、`{type:"error",code,message}`、`{type:"end"}` 后正常关闭；客户端可发 `{type:"close"}`。容器日志 Docker 日志流 `Tty=false` 时按 8 字节头（streamType 1/2 + 4 字节大端长度）解复用；`Tty=true` 时全按 stdout。Compose 日志以 `docker compose ... logs --tail N [--follow] --no-color` 运行并合并 stdout/stderr 到同一流，因此 `stream` 固定为 `stdout`。单行超过 64 KiB 截断。Docker `tail` 范围 0–5000（Compose 同用该范围，缺省 200）。
 - **镜像拉取**：服务端→客户端 `{type:"progress",status,id?,progress?,current?,total?}`、`{type:"done"}`、`{type:"error",code,message}`；客户端无须发送消息。
 - **终端**：客户端→服务端 `{type:"input",data}`、`{type:"resize",cols,rows}`、`{type:"close"}`；服务端→客户端 `{type:"output",stream:"stdout"|"stderr",data}`、`{type:"exit",code?}`、`{type:"error",code,message}`。
 - 终端实现：exec 会话在内存表中登记 `execId → {containerID, owner, tty, createdAt}`（TTL 1h，定时清理），WS 只允许发起人附加；通过 Unix socket 向 Docker 发 `POST /exec/{id}/start`（`Connection: Upgrade`、`Upgrade: tcp`）建立原始流；resize 调用 `POST /exec/{id}/resize?h=rows&w=cols`；`tty=false` 时解复用 stream 头。
@@ -201,7 +200,7 @@ WebSocket 协议：
 3. **容器日志**：浏览器 WebSocket → 网关（WebSocket 透传）→ 应用后端校验管理员 → Docker `/containers/{id}/logs?follow=...` → 解复用后逐行推 JSON。
 4. **容器终端**：`POST /api/containers/{id}/exec` 创建并登记 exec 会话 → 浏览器连 `WS /api/exec/{execId}` → 后端以 `Upgrade: tcp` 附加 Docker exec 流 → 双向转发 input/output/resize；流结束发 `exit`。
 5. **镜像拉取**：`WS /api/images/pull?image=...` → Docker `/images/create?fromImage=...&tag=...` → 将进度 JSON 归一化推送，完成后发 `done`。
-6. **Compose**：`POST /api/compose` 校验名称并写文件（`0700` 目录、`0600` 文件）→ 动作接口以固定 argv 执行 `docker compose -p <name> -f <file> <fixed action>`（`SysProcAttr{Setpgid:true}`，超时 120s 杀进程组）→ 返回退出码/输出；`docker compose` 缺失（启动探测失败）时返回 503 `COMPOSE_UNAVAILABLE`。
+6. **Compose**：`POST /api/compose` 校验名称并写文件（`0700` 目录、`0600` 文件）→ 动作接口以固定 argv 执行 `docker compose -p <name> -f <file> <fixed action>`（`SysProcAttr{Setpgid:true}`，超时 120s 杀进程组）→ 返回退出码/输出（非零退出码仍 200）；删除先固定 argv `down`，正常结束后 `files=1` 删除目录；日志流以合并 stdout/stderr 的 `logs --tail N [--follow] --no-color` 运行并逐行推送（`stream` 固定 `stdout`）；`docker compose` 缺失（启动探测失败）时返回 503 `COMPOSE_UNAVAILABLE`。
 7. **Daemon 设置**：设置页 `GET /api/v1/docker/settings`（管理员）→ 返回白名单字段与 `status.active`；`PATCH`（管理员 + CSRF）→ 校验字段 → 读 daemon.json（保留未知键）→ 原子写 + `.bak` → `systemctl restart docker` → 成功回 200 并写审计；重启失败恢复旧文件并回 500 `DOCKER_RESTART_FAILED`。
 
 ## 依赖
@@ -227,3 +226,4 @@ WebSocket 协议：
 | 日期 | 版本 | 说明 |
 | --- | --- | --- |
 | 2026-12-23 | 0.1.0 | 初稿：REQ-001 / TASK-001 详细设计 |
+| 2026-12-23 | 0.1.0 | 同步实现细节：容器动作合并路由、镜像拉取 GET/WS、Compose 日志合并输出与退出语义、打包排除项与产物说明 |
