@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, errorMessage, wsURL } from '../api'
+import { askConfirm } from '../confirm'
 import type { ComposeProject, ComposeResult, LogServerMessage } from '../types'
 
 /** 支持的 Compose 动作，与后端 composeActionArgs 的白名单一致。 */
@@ -139,7 +140,13 @@ async function runAction(p: ComposeProject, action: ComposeAction): Promise<void
 /** 删除 managed 项目：DELETE /api/compose/{name}?files=1（先 down 再删除项目目录）。 */
 async function removeProject(p: ComposeProject): Promise<void> {
   if (!p.managed || actionBusy[p.name]) return
-  if (!window.confirm(`确认删除项目「${p.name}」？将执行 down 并删除项目配置文件。`)) {
+  if (
+    !(await askConfirm(`确认删除项目「${p.name}」？将执行 down 并删除项目配置文件。`, {
+      title: '删除 Compose 项目',
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
     return
   }
   actionBusy[p.name] = 'delete'

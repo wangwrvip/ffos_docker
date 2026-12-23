@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, errorMessage } from '../api'
+import { askConfirm } from '../confirm'
 import type {
   ContainerPort,
   ContainerPortMapping,
@@ -298,7 +299,10 @@ async function removeContainer(c: ContainerSummary): Promise<void> {
   const tip = force
     ? `确认删除运行中的容器「${c.name}」？将强制停止并删除。`
     : `确认删除容器「${c.name}」？`
-  if (!window.confirm(tip)) return
+  // 使用应用内确认弹窗：iframe sandbox 下原生 confirm 对话框恒返回 false。
+  if (!(await askConfirm(tip, { title: '删除容器', confirmText: '删除', danger: true }))) {
+    return
+  }
   busy[c.id] = 'remove'
   error.value = ''
   notice.value = ''

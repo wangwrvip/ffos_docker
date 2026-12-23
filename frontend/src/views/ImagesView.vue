@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, errorMessage, wsURL } from '../api'
+import { askConfirm } from '../confirm'
 import type { ImagePullMessage, ImageSummary } from '../types'
 
 /** 镜像列表与页面级提示状态。 */
@@ -167,7 +168,10 @@ function startPull(): void {
 async function removeImage(img: ImageSummary): Promise<void> {
   if (busyId.value !== '') return
   const label = img.repoTags.length > 0 ? img.repoTags[0] : img.id
-  if (!window.confirm(`确认删除镜像 ${label}？`)) return
+  // 应用内确认弹窗替代原生 confirm（sandbox 下原生对话框不可用）。
+  if (!(await askConfirm(`确认删除镜像 ${label}？`, { title: '删除镜像', confirmText: '删除', danger: true }))) {
+    return
+  }
   busyId.value = img.id
   error.value = ''
   notice.value = ''
@@ -185,7 +189,15 @@ async function removeImage(img: ImageSummary): Promise<void> {
 /** 清理未使用镜像：POST /api/images/prune {all:true}。 */
 async function pruneImages(): Promise<void> {
   if (pruning.value) return
-  if (!window.confirm('确认清理所有未使用镜像（包含无标签与悬空镜像）？')) return
+  if (
+    !(await askConfirm('确认清理所有未使用镜像（包含无标签与悬空镜像）？', {
+      title: '清理未使用镜像',
+      confirmText: '清理',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   pruning.value = true
   error.value = ''
   notice.value = ''

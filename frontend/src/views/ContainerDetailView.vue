@@ -121,6 +121,8 @@ function startLogs(): void {
   }
   ws.onerror = () => {
     if (logWs === ws) {
+      // 连接出错后复位活动状态，让界面重新显示「开始日志」按钮以便重连。
+      logActive.value = false
       logError.value = '日志 WebSocket 连接失败'
       logStatus.value = '连接错误'
     }
@@ -128,6 +130,8 @@ function startLogs(): void {
   ws.onclose = () => {
     if (logWs !== ws) return
     logWs = null
+    // 无论正常结束还是异常关闭都要复位活动状态，避免按钮停在「停止日志」无法再次开始。
+    logActive.value = false
     if (logStatus.value === '连接中…' || logStatus.value === '日志流已连接') {
       logStatus.value = '连接已关闭'
     }

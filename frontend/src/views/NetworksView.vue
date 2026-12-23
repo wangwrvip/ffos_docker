@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { api, errorMessage } from '../api'
+import { askConfirm } from '../confirm'
 import type { CreateNetworkRequest, NetworkSummary } from '../types'
 
 /** 网络列表与页面级提示状态。 */
@@ -67,7 +68,15 @@ async function createNetwork(): Promise<void> {
 /** 删除网络：DELETE /api/networks/{id}，需用户确认。 */
 async function removeNetwork(n: NetworkSummary): Promise<void> {
   if (deletingId.value !== '') return
-  if (!window.confirm(`确认删除网络「${n.name}」？`)) return
+  if (
+    !(await askConfirm(`确认删除网络「${n.name}」？`, {
+      title: '删除网络',
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   deletingId.value = n.id
   error.value = ''
   notice.value = ''

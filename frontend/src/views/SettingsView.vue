@@ -7,6 +7,7 @@ import {
   getPlatformSettings,
   patchPlatformSettings,
 } from '../api'
+import { askConfirm } from '../confirm'
 import type { DockerSettings, PlatformSettingsResponse, SystemInfo } from '../types'
 
 // ---------------------------------------------------------------------------
@@ -189,7 +190,12 @@ async function saveSettings(): Promise<void> {
     saveNotice.value = '没有需要保存的变更。'
     return
   }
-  if (!window.confirm('保存将重启 Docker，运行中的容器会重启。确认继续？')) {
+  if (
+    !(await askConfirm('保存将重启 Docker，运行中的容器会重启。确认继续？', {
+      title: '保存并重启 Docker',
+      confirmText: '继续',
+    }))
+  ) {
     return
   }
 

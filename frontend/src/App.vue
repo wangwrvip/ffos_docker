@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 
 /** 本应用在 ffos 中的唯一标识，用于 Host Bridge 消息。 */
 const APP_ID = 'com.ffos.docker'
@@ -89,5 +90,7 @@ onBeforeUnmount(() => {
       <!-- 以完整路径为 key，保证从容器 A 详情切到 B 详情时重新挂载并清理资源。 -->
       <RouterView :key="route.fullPath" />
     </main>
+    <!-- 全局应用内确认弹窗：替代受 iframe sandbox 限制的原生 confirm 对话框。 -->
+    <ConfirmDialog />
   </div>
 </template>
