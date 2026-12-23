@@ -10,3 +10,7 @@ fnos.host
 # >>> doc-kit begin >>>
 docs/开发文档/记忆/草稿本.md
 # <<< doc-kit end <<<
+
+# 前端依赖与本机构建产物（由 npm run build 生成）
+frontend/node_modules/
+ui/
