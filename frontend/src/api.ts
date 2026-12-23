@@ -60,7 +60,7 @@ async function toApiError(res: Response): Promise<ApiError> {
  * 构造应用内 API 的绝对 URL：
  * 以 document.baseURI 为基准解析 './api/<path>'，保证部署在 /apps/<id>/ 子路径下仍指向本应用。
  */
-function apiURL(path: string): URL {
+export function apiURL(path: string): URL {
   return new URL('./api/' + path.replace(/^\/+/, ''), document.baseURI)
 }
 

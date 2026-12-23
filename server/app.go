@@ -22,6 +22,9 @@ type App struct {
 	// compose 是 Compose CLI 执行器抽象；生产默认 NewComposeCLI，
 	// 测试可通过 WithComposeRunner 注入假实现。
 	compose ComposeRunner
+	// registry 是 Docker Hub 公共镜像仓库查询抽象；生产默认连接 Docker Hub v2 API，
+	// 测试可通过 WithRegistryAPI 注入假实现。
+	registry RegistryAPI
 	// dataDir 是应用数据目录（FFOS_APP_DATA_DIR）。
 	dataDir string
 	// uiDir 是前端构建产物目录（通常为相对路径 "ui"）。
@@ -41,6 +44,7 @@ func NewApp(docker DockerAPI, dataDir, uiDir string, opts ...AppOption) *App {
 		docker:       docker,
 		execRegistry: newExecRegistry(time.Hour, time.Now),
 		compose:      NewComposeCLI(),
+		registry:     NewHubRegistryClient("", nil),
 		dataDir:      dataDir,
 		uiDir:        filepath.Clean(uiDir),
 		mux:          http.NewServeMux(),
@@ -77,9 +81,14 @@ func (a *App) registerRoutes() {
 	a.mux.HandleFunc("GET /api/exec/{execId}", requireAdmin(a.handleExecWS))
 	// 镜像列表、拉取（WebSocket）、删除与清理接口，全部要求管理员身份。
 	a.mux.HandleFunc("GET /api/images", requireAdmin(a.handleListImages))
+	a.mux.HandleFunc("GET /api/images/inspect", requireAdmin(a.handleInspectImage))
 	a.mux.HandleFunc("GET /api/images/pull", requireAdmin(a.handleImagePullWS))
 	a.mux.HandleFunc("POST /api/images/remove", requireAdmin(a.handleRemoveImage))
 	a.mux.HandleFunc("POST /api/images/prune", requireAdmin(a.handlePruneImages))
+	// 镜像仓库（Docker Hub 公共仓库）搜索与标签查看接口，全部要求管理员身份。
+	a.mux.HandleFunc("GET /api/registry/search", requireAdmin(a.handleRegistrySearch))
+	a.mux.HandleFunc("GET /api/registry/tags", requireAdmin(a.handleRegistryTags))
+	a.mux.HandleFunc("GET /api/registry/logo", requireAdmin(a.handleRegistryLogo))
 	// 网络列表、创建与删除接口，全部要求管理员身份。
 	a.mux.HandleFunc("GET /api/networks", requireAdmin(a.handleListNetworks))
 	a.mux.HandleFunc("POST /api/networks", requireAdmin(a.handleCreateNetwork))

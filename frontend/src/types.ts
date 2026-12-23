@@ -67,6 +67,8 @@ export interface CreateContainerRequest {
   name: string
   /** 镜像引用（必填）。 */
   image: string
+  /** 覆盖容器启动命令。 */
+  cmd?: string[]
   /** 环境变量列表（KEY=VALUE）。 */
   env?: string[]
   /** 端口映射列表。 */
@@ -81,6 +83,12 @@ export interface CreateContainerRequest {
   memory?: number
   /** CPU 配额（纳核）。 */
   nanoCpus?: number
+  /** 是否以高权限模式运行。 */
+  privileged?: boolean
+  /** 额外添加的 Linux 能力名称（大写）。 */
+  capAdd?: string[]
+  /** 移除的 Linux 能力名称（大写）。 */
+  capDrop?: string[]
 }
 
 /** 容器列表中的单条摘要。 */
@@ -180,6 +188,24 @@ export interface ImageSummary {
   containers: number
 }
 
+/** 镜像声明的默认暴露端口。 */
+export interface ImageExposedPort {
+  /** 容器端口（1-65535）。 */
+  port: number
+  /** 协议（tcp/udp/sctp）。 */
+  protocol: string
+}
+
+/** GET /api/images/inspect 响应。 */
+export interface ImageInspect {
+  /** 镜像完整内容摘要（sha256:...）。 */
+  id: string
+  /** 镜像标签列表。 */
+  repoTags: string[]
+  /** 默认暴露端口列表，已排序。 */
+  exposedPorts: ImageExposedPort[]
+}
+
 /** 镜像拉取进度帧。 */
 export interface ImagePullProgress {
   type: 'progress'
@@ -261,6 +287,50 @@ export type ExecServerMessage =
   | { type: 'output'; stream: string; data: string }
   | { type: 'exit'; code?: number }
   | { type: 'error'; code: string; message: string }
+
+/** Docker Hub 仓库搜索结果的单个仓库条目。 */
+export interface RegistryRepo {
+  /** 仓库名（官方镜像为 nginx，其他为 namespace/name）。 */
+  name: string
+  /** 仓库简介。 */
+  shortDescription: string
+  /** Docker Hub 星标数。 */
+  stars: number
+  /** 累计拉取次数。 */
+  pulls: number
+  /** 是否官方镜像。 */
+  official: boolean
+  /** 是否自动化构建镜像。 */
+  automated: boolean
+}
+
+/** GET /api/registry/search 响应。 */
+export interface RegistrySearchResult {
+  total: number
+  page: number
+  pageSize: number
+  results: RegistryRepo[]
+}
+
+/** 镜像仓库标签列表中的单个标签。 */
+export interface RegistryTag {
+  /** 标签名。 */
+  name: string
+  /** 压缩镜像大小（字节）。 */
+  size: number
+  /** 最后更新时间（Unix 秒；解析失败为 0）。 */
+  updatedAt: number
+  /** 镜像摘要（可能为空串）。 */
+  digest: string
+}
+
+/** GET /api/registry/tags 响应。 */
+export interface RegistryTagsResult {
+  total: number
+  page: number
+  pageSize: number
+  results: RegistryTag[]
+}
 
 /** ffos 平台 daemon 设置模型（与 ffos 主仓 daemon.json 白名单一致）。 */
 export interface DockerSettings {

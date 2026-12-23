@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -45,6 +47,37 @@ type PruneImagesRequest struct {
 	// All 为 true 时清理所有未使用镜像（含无标签的非悬空镜像）；
 	// 为 false（缺省）时仅清理悬空镜像（dangling=true）。
 	All bool `json:"all"`
+}
+
+// ImageExposedPort 是镜像声明的默认暴露端口（来自 Docker 镜像 Config.ExposedPorts）。
+type ImageExposedPort struct {
+	// Port 是容器端口（1-65535）。
+	Port int `json:"port"`
+	// Protocol 是协议（tcp/udp/sctp）。
+	Protocol string `json:"protocol"`
+}
+
+// ImageInspect 是 GET /api/images/inspect 的响应体（仅返回运行弹窗预填所需字段）。
+type ImageInspect struct {
+	// ID 是镜像完整内容摘要。
+	ID string `json:"id"`
+	// RepoTags 是镜像标签列表，始终为数组。
+	RepoTags []string `json:"repoTags"`
+	// ExposedPorts 是镜像声明的默认暴露端口，已按端口/协议排序，始终为数组。
+	ExposedPorts []ImageExposedPort `json:"exposedPorts"`
+}
+
+// dockerImageInspect 对应 Docker GET /images/{name}/json 中本接口关心的字段子集。
+type dockerImageInspect struct {
+	// ID 是镜像摘要（Docker 字段名为 Id）。
+	ID string `json:"Id"`
+	// RepoTags 是镜像标签列表，可能为 null。
+	RepoTags []string `json:"RepoTags"`
+	// Config 是镜像默认配置子集。
+	Config struct {
+		// ExposedPorts 是镜像声明的暴露端口映射，键形如 "80/tcp"。
+		ExposedPorts map[string]struct{} `json:"ExposedPorts"`
+	} `json:"Config"`
 }
 
 // dockerImageSummary 对应 Docker GET /images/json 返回数组的元素。
@@ -222,6 +255,62 @@ func (a *App) handleListImages(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, images)
+}
+
+// normalizeExposedPorts 把 Docker Config.ExposedPorts 映射为稳定排序的端口列表：
+// 仅接受形如 "80/tcp" 且端口 1-65535、协议为 tcp/udp/sctp 的合法键，其余忽略；
+// 结果按端口数值升序、同端口按协议升序排列，确保响应确定且始终非 null。
+func normalizeExposedPorts(exposed map[string]struct{}) []ImageExposedPort {
+	result := make([]ImageExposedPort, 0, len(exposed))
+	for key := range exposed {
+		portText, protocol, ok := strings.Cut(key, "/")
+		if !ok {
+			continue
+		}
+		protocol = strings.ToLower(strings.TrimSpace(protocol))
+		switch protocol {
+		case "tcp", "udp", "sctp":
+		default:
+			continue
+		}
+		port, err := strconv.Atoi(portText)
+		if err != nil || port < 1 || port > 65535 {
+			continue
+		}
+		result = append(result, ImageExposedPort{Port: port, Protocol: protocol})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Port != result[j].Port {
+			return result[i].Port < result[j].Port
+		}
+		return result[i].Protocol < result[j].Protocol
+	})
+	return result
+}
+
+// handleInspectImage 处理 GET /api/images/inspect?id=<镜像id或引用>：
+// 校验参数后调用 Docker GET /images/{ref}/json，返回镜像 ID/标签与默认暴露端口，
+// 供本地镜像运行弹窗预填端口映射列表；非法参数返回 400 且不调用 Docker。
+func (a *App) handleInspectImage(w http.ResponseWriter, r *http.Request) {
+	ref := r.URL.Query().Get("id")
+	if !validImageRef(ref) {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid image reference")
+		return
+	}
+	var raw dockerImageInspect
+	if err := a.docker.Get(r.Context(), "/images/"+escapeImagePathSegment(ref)+"/json", &raw); err != nil {
+		dockerError(w, err)
+		return
+	}
+	tags := raw.RepoTags
+	if tags == nil {
+		tags = []string{}
+	}
+	writeJSON(w, http.StatusOK, ImageInspect{
+		ID:           raw.ID,
+		RepoTags:     tags,
+		ExposedPorts: normalizeExposedPorts(raw.Config.ExposedPorts),
+	})
 }
 
 // handleImagePullWS 处理 WS GET /api/images/pull?image=<ref>：

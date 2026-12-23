@@ -525,3 +525,125 @@ func TestImageRemoveAndPrune(t *testing.T) {
 		}
 	})
 }
+
+// TestInspectImageDefaults 验证 GET /api/images/inspect：
+//   - 按镜像 id/引用调用 Docker GET /images/{ref}/json；
+//   - 归一化 Id/RepoTags，并把 Config.ExposedPorts 转为按端口/协议排序的数组；
+//   - 非法/缺失 id 返回 400 且不调用 Docker；无暴露端口返回空数组；非管理员返回 401。
+func TestInspectImageDefaults(t *testing.T) {
+	t.Run("返回排序后的默认暴露端口", func(t *testing.T) {
+		fixture := `{
+			"Id": "sha256:aaa",
+			"RepoTags": ["nginx:alpine"],
+			"Config": {
+				"ExposedPorts": {
+					"443/tcp": {},
+					"80/tcp": {},
+					"53/udp": {},
+					"bad/tcp": {},
+					"70000/tcp": {},
+					"443/tcp/extra": {}
+				}
+			}
+		}`
+		docker := &recordingDockerAPI{
+			getFunc: func(ctx context.Context, path string, out any) error {
+				if path != "/images/nginx%3Aalpine/json" {
+					return errors.New("unexpected path: " + path)
+				}
+				return decodeFixture(out, fixture)
+			},
+		}
+		app := NewApp(docker, "", "")
+		rec := serveAdmin(t, app, http.MethodGet, "/api/images/inspect?id="+url.QueryEscape("nginx:alpine"), "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body=%q)", rec.Code, rec.Body.String())
+		}
+		var got struct {
+			ID           string   `json:"id"`
+			RepoTags     []string `json:"repoTags"`
+			ExposedPorts []struct {
+				Port     int    `json:"port"`
+				Protocol string `json:"protocol"`
+			} `json:"exposedPorts"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode inspect response: %v (body=%q)", err, rec.Body.String())
+		}
+		if got.ID != "sha256:aaa" || len(got.RepoTags) != 1 || got.RepoTags[0] != "nginx:alpine" {
+			t.Fatalf("inspect basic fields = %+v", got)
+		}
+		if len(got.ExposedPorts) != 3 {
+			t.Fatalf("exposedPorts = %+v, want 3", got.ExposedPorts)
+		}
+		want := []struct {
+			Port     int
+			Protocol string
+		}{{53, "udp"}, {80, "tcp"}, {443, "tcp"}}
+		for i := range want {
+			if got.ExposedPorts[i].Port != want[i].Port || got.ExposedPorts[i].Protocol != want[i].Protocol {
+				t.Fatalf("exposedPorts[%d] = %+v, want %+v", i, got.ExposedPorts[i], want[i])
+			}
+		}
+		calls := docker.snapshotCalls()
+		if len(calls) != 1 || calls[0].Method != http.MethodGet || calls[0].Path != "/images/nginx%3Aalpine/json" {
+			t.Fatalf("docker calls = %+v, want single GET /images/nginx%%3Aalpine/json", calls)
+		}
+	})
+
+	t.Run("无暴露端口返回空数组", func(t *testing.T) {
+		docker := &recordingDockerAPI{
+			getFunc: func(ctx context.Context, path string, out any) error {
+				if path != "/images/sha256%3Aaaa/json" {
+					return errors.New("unexpected path: " + path)
+				}
+				return decodeFixture(out, `{"Id":"sha256:aaa","RepoTags":null,"Config":{"ExposedPorts":null}}`)
+			},
+		}
+		app := NewApp(docker, "", "")
+		rec := serveAdmin(t, app, http.MethodGet, "/api/images/inspect?id=sha256%3Aaaa", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body=%q)", rec.Code, rec.Body.String())
+		}
+		var got struct {
+			RepoTags     []string          `json:"repoTags"`
+			ExposedPorts []json.RawMessage `json:"exposedPorts"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode inspect response: %v", err)
+		}
+		if got.RepoTags == nil || len(got.RepoTags) != 0 {
+			t.Fatalf("repoTags = %#v, want []", got.RepoTags)
+		}
+		if got.ExposedPorts == nil || len(got.ExposedPorts) != 0 {
+			t.Fatalf("exposedPorts = %#v, want []", got.ExposedPorts)
+		}
+	})
+
+	t.Run("非法参数与未授权", func(t *testing.T) {
+		for _, target := range []string{
+			"/api/images/inspect",
+			"/api/images/inspect?id=",
+			"/api/images/inspect?id=bad%20ref",
+			"/api/images/inspect?id=" + url.QueryEscape("nginx$latest"),
+		} {
+			docker := &recordingDockerAPI{}
+			app := NewApp(docker, "", "")
+			rec := serveAdmin(t, app, http.MethodGet, target, "")
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s status = %d, want 400 (body=%q)", target, rec.Code, rec.Body.String())
+			}
+			if calls := docker.snapshotCalls(); len(calls) != 0 {
+				t.Fatalf("%s must not call docker: %+v", target, calls)
+			}
+		}
+		docker := &recordingDockerAPI{}
+		app := NewApp(docker, "", "")
+		req := httptest.NewRequest(http.MethodGet, "/api/images/inspect?id=nginx", nil)
+		rec := httptest.NewRecorder()
+		app.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unauth status = %d, want 401 (body=%q)", rec.Code, rec.Body.String())
+		}
+	})
+}

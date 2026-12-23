@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, errorMessage, wsURL } from '../api'
+import { formatBytes, formatTime } from '../format'
 import { askConfirm } from '../confirm'
+import ContainerRunDialog from '../components/ContainerRunDialog.vue'
 import type { ImagePullMessage, ImageSummary } from '../types'
 
 /** 镜像列表与页面级提示状态。 */
@@ -11,8 +13,11 @@ const error = ref('')
 const notice = ref('')
 /** 正在删除的镜像 id（同一时间只允许一个删除请求）。 */
 const busyId = ref('')
-/** 是否正在清理未使用镜像。 */
-const pruning = ref(false)
+/** 当前清理模式：'' 空闲，'dangling' 仅清理悬空镜像，'all' 清理所有未使用镜像。 */
+const pruneMode = ref<'' | 'dangling' | 'all'>('')
+
+/** 运行镜像弹窗的当前镜像与可选标签；null 表示弹窗关闭。 */
+const runTarget = ref<{ image: string; options: string[]; imageId: string } | null>(null)
 
 /** 加载镜像列表。 */
 async function load(): Promise<void> {
@@ -24,26 +29,6 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false
   }
-}
-
-/** 字节数格式化为可读单位。 */
-function formatBytes(n: number): string {
-  if (!Number.isFinite(n) || n < 0) return '0 B'
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
-  let value = n
-  let idx = 0
-  while (value >= 1024 && idx < units.length - 1) {
-    value /= 1024
-    idx += 1
-  }
-  return `${idx === 0 ? value : value.toFixed(2)} ${units[idx]}`
-}
-
-/** Unix 秒格式化为本地时间；0 表示未知返回 "-"。 */
-function formatTime(unixSeconds: number): string {
-  if (!unixSeconds || unixSeconds <= 0) return '-'
-  const d = new Date(unixSeconds * 1000)
-  return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString()
 }
 
 // ---------------------------------------------------------------------------
@@ -186,33 +171,75 @@ async function removeImage(img: ImageSummary): Promise<void> {
   }
 }
 
-/** 清理未使用镜像：POST /api/images/prune {all:true}。 */
-async function pruneImages(): Promise<void> {
-  if (pruning.value) return
+/** 清理镜像：POST /api/images/prune {all}。
+ * all=false 仅清理悬空镜像；all=true 清理所有未被容器使用的镜像（含带标签镜像）。 */
+async function pruneImages(all: boolean): Promise<void> {
+  if (pruneMode.value !== '') return
+  const title = all ? '清理所有未使用镜像' : '清理悬空镜像'
+  const message = all
+    ? '确认清理所有未被容器使用的镜像？这会同时删除有标签但无容器引用的镜像。'
+    : '确认清理所有悬空镜像（无标签且未被使用的镜像）？'
   if (
-    !(await askConfirm('确认清理所有未使用镜像（包含无标签与悬空镜像）？', {
-      title: '清理未使用镜像',
+    !(await askConfirm(message, {
+      title,
       confirmText: '清理',
       danger: true,
     }))
   ) {
     return
   }
-  pruning.value = true
+  pruneMode.value = all ? 'all' : 'dangling'
   error.value = ''
   notice.value = ''
   try {
     const res = await api<{ spaceReclaimed: number }>('images/prune', {
       method: 'POST',
-      body: { all: true },
+      body: { all },
     })
-    notice.value = `清理完成，回收空间 ${formatBytes(res.spaceReclaimed)}`
+    notice.value = `已${all ? '清理所有未使用镜像' : '清理悬空镜像'}，回收空间 ${formatBytes(res.spaceReclaimed)}`
     await load()
   } catch (err) {
     error.value = errorMessage(err)
   } finally {
-    pruning.value = false
+    pruneMode.value = ''
   }
+}
+
+// ---------------------------------------------------------------------------
+// 运行镜像：弹窗收集参数 → POST /api/containers → 可选 POST .../start
+// ---------------------------------------------------------------------------
+
+/** 打开指定本地镜像的运行弹窗：有标签时使用标签，悬空镜像退回完整镜像 ID。 */
+function openRun(img: ImageSummary): void {
+  const options = img.repoTags.length > 0 ? [...img.repoTags] : [img.id]
+  runTarget.value = { image: options[0], options, imageId: img.id }
+}
+
+/** 关闭运行弹窗。 */
+function closeRun(): void {
+  runTarget.value = null
+}
+
+/** 运行结果回调：关闭弹窗、提示创建/启动结果并刷新镜像列表（容器计数会变化）。 */
+function handleRunCreated(result: {
+  id: string
+  name: string
+  started: boolean
+  startError?: string
+}): void {
+  runTarget.value = null
+  error.value = ''
+  notice.value = ''
+  const shortID = result.id.slice(0, 12)
+  if (result.startError) {
+    // 容器已创建但启动失败时保留容器，明确告知用户原因并刷新列表。
+    error.value = `容器 ${result.name} 已创建（${shortID}），但启动失败：${result.startError}`
+  } else if (result.started) {
+    notice.value = `容器 ${result.name} 已创建并启动（${shortID}）`
+  } else {
+    notice.value = `容器 ${result.name} 已创建（${shortID}），可在容器页启动`
+  }
+  void load()
 }
 
 onMounted(() => {
@@ -234,8 +261,21 @@ onBeforeUnmount(() => {
       </div>
       <div class="page-actions">
         <button class="btn btn-secondary" type="button" :disabled="loading" @click="load">刷新</button>
-        <button class="btn btn-danger" type="button" :disabled="pruning" @click="pruneImages">
-          {{ pruning ? '清理中…' : '清理未使用镜像' }}
+        <button
+          class="btn btn-secondary"
+          type="button"
+          :disabled="pruneMode !== ''"
+          @click="pruneImages(false)"
+        >
+          {{ pruneMode === 'dangling' ? '清理中…' : '清理悬空镜像' }}
+        </button>
+        <button
+          class="btn btn-danger"
+          type="button"
+          :disabled="pruneMode !== ''"
+          @click="pruneImages(true)"
+        >
+          {{ pruneMode === 'all' ? '清理中…' : '清理所有未使用镜像' }}
         </button>
       </div>
     </header>
@@ -298,19 +338,38 @@ onBeforeUnmount(() => {
               <td>{{ formatTime(img.created) }}</td>
               <td>{{ img.containers }}</td>
               <td>
-                <button
-                  class="btn btn-small btn-danger"
-                  type="button"
-                  :disabled="busyId === img.id"
-                  @click="removeImage(img)"
-                >
-                  删除
-                </button>
+                <div class="row-actions">
+                  <button
+                    class="btn btn-small btn-primary"
+                    type="button"
+                    @click="openRun(img)"
+                  >
+                    运行
+                  </button>
+                  <button
+                    class="btn btn-small btn-danger"
+                    type="button"
+                    :disabled="busyId === img.id"
+                    @click="removeImage(img)"
+                  >
+                    删除
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
     </div>
+
+    <ContainerRunDialog
+      v-if="runTarget"
+      :key="runTarget.image"
+      :image="runTarget.image"
+      :image-options="runTarget.options"
+      :image-id="runTarget.imageId"
+      @close="closeRun"
+      @created="handleRunCreated"
+    />
   </section>
 </template>

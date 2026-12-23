@@ -407,7 +407,10 @@ func TestCreateContainerValidationAndMapping(t *testing.T) {
 			"network": "mynet",
 			"labels": {"app": "web"},
 			"memory": 536870912,
-			"nanoCpus": 1500000000
+			"nanoCpus": 1500000000,
+			"privileged": true,
+			"capAdd": ["NET_ADMIN", "SYS_TIME"],
+			"capDrop": ["MKNOD"]
 		}`
 		rec := serveAdmin(t, app, http.MethodPost, "/api/containers", reqBody)
 		if rec.Code != http.StatusCreated {
@@ -454,8 +457,11 @@ func TestCreateContainerValidationAndMapping(t *testing.T) {
 					Name              string `json:"Name"`
 					MaximumRetryCount int    `json:"MaximumRetryCount"`
 				} `json:"RestartPolicy"`
-				Memory   int64 `json:"Memory"`
-				NanoCpus int64 `json:"NanoCpus"`
+				Memory     int64    `json:"Memory"`
+				NanoCpus   int64    `json:"NanoCpus"`
+				Privileged bool     `json:"Privileged"`
+				CapAdd     []string `json:"CapAdd"`
+				CapDrop    []string `json:"CapDrop"`
 			} `json:"HostConfig"`
 			NetworkingConfig struct {
 				EndpointsConfig map[string]map[string]any `json:"EndpointsConfig"`
@@ -499,6 +505,15 @@ func TestCreateContainerValidationAndMapping(t *testing.T) {
 		}
 		if body.HostConfig.Memory != 536870912 || body.HostConfig.NanoCpus != 1500000000 {
 			t.Fatalf("Memory/NanoCpus = %d / %d", body.HostConfig.Memory, body.HostConfig.NanoCpus)
+		}
+		if !body.HostConfig.Privileged {
+			t.Fatal("HostConfig.Privileged = false, want true")
+		}
+		if len(body.HostConfig.CapAdd) != 2 || body.HostConfig.CapAdd[0] != "NET_ADMIN" || body.HostConfig.CapAdd[1] != "SYS_TIME" {
+			t.Fatalf("HostConfig.CapAdd = %+v", body.HostConfig.CapAdd)
+		}
+		if len(body.HostConfig.CapDrop) != 1 || body.HostConfig.CapDrop[0] != "MKNOD" {
+			t.Fatalf("HostConfig.CapDrop = %+v", body.HostConfig.CapDrop)
 		}
 		if _, ok := body.NetworkingConfig.EndpointsConfig["mynet"]; !ok {
 			t.Fatalf("NetworkingConfig.EndpointsConfig missing mynet: %+v", body.NetworkingConfig.EndpointsConfig)
@@ -576,6 +591,11 @@ func TestCreateContainerValidationAndMapping(t *testing.T) {
 			{name: "restartPolicy非法", body: `{"name":"web","image":"nginx","restartPolicy":"sometimes"}`},
 			{name: "memory为负", body: `{"name":"web","image":"nginx","memory":-1}`},
 			{name: "nanoCpus为负", body: `{"name":"web","image":"nginx","nanoCpus":-1}`},
+			{name: "capAdd小写", body: `{"name":"web","image":"nginx","capAdd":["net_admin"]}`},
+			{name: "capAdd空项", body: `{"name":"web","image":"nginx","capAdd":[""]}`},
+			{name: "capAdd非法字符", body: `{"name":"web","image":"nginx","capAdd":["NET-ADMIN"]}`},
+			{name: "capDrop小写", body: `{"name":"web","image":"nginx","capDrop":["mknod"]}`},
+			{name: "capAdd超长", body: `{"name":"web","image":"nginx","capAdd":["A1234567890123456789012345678901234567890123456789012345678901234"]}`},
 			{name: "未知字段", body: `{"name":"web","image":"nginx","unknown":true}`},
 			{name: "非法JSON", body: `{`},
 		}

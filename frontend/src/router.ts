@@ -26,6 +26,11 @@ const router = createRouter({
       component: () => import('./views/ImagesView.vue'),
     },
     {
+      path: '/registry',
+      name: 'registry',
+      component: () => import('./views/RegistryView.vue'),
+    },
+    {
       path: '/compose',
       name: 'compose',
       component: () => import('./views/ComposeView.vue'),

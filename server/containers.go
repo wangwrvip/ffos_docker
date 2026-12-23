@@ -14,6 +14,14 @@ var (
 	idRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 	// imageRe 匹配镜像引用：允许仓库路径、标签、端口与摘要字符。
 	imageRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$`)
+	// capRe 匹配 Linux capability 名称：必须以大写字母开头，仅含大写字母、数字与下划线。
+	capRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+)
+
+// 容器能力参数限制：名称最多 64 字节，单次最多携带 64 项，避免异常大请求。
+const (
+	maxCapabilityLength = 64
+	maxCapabilityCount  = 64
 )
 
 // composeProjectLabel 是 Docker Compose 注入到容器上的项目名标签。
@@ -199,6 +207,12 @@ type CreateContainerRequest struct {
 	Memory int64 `json:"memory,omitempty"`
 	// NanoCpus 是 CPU 配额（纳核，非负）。
 	NanoCpus int64 `json:"nanoCpus,omitempty"`
+	// Privileged 表示是否以高权限模式运行容器（对应 Docker HostConfig.Privileged）。
+	Privileged bool `json:"privileged,omitempty"`
+	// CapAdd 是额外添加的 Linux capability 名称（大写，如 NET_ADMIN）。
+	CapAdd []string `json:"capAdd,omitempty"`
+	// CapDrop 是移除的 Linux capability 名称（大写，如 MKNOD）。
+	CapDrop []string `json:"capDrop,omitempty"`
 }
 
 // 以下为调用 Docker Engine API 时使用的独立结构体（字段名对应 Docker 的 JSON 契约）。
@@ -322,6 +336,12 @@ type dockerHostConfig struct {
 	Memory int64 `json:"Memory,omitempty"`
 	// NanoCpus 是 CPU 配额（纳核）；Docker 字段拼写为 NanoCpus。
 	NanoCpus int64 `json:"NanoCpus,omitempty"`
+	// Privileged 表示是否以高权限模式运行容器。
+	Privileged bool `json:"Privileged,omitempty"`
+	// CapAdd 是额外添加的 Linux capability 名称列表。
+	CapAdd []string `json:"CapAdd,omitempty"`
+	// CapDrop 是移除的 Linux capability 名称列表。
+	CapDrop []string `json:"CapDrop,omitempty"`
 }
 
 // dockerNetworkingConfig 对应创建请求的 NetworkingConfig。
@@ -584,6 +604,20 @@ func (a *App) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"id": resp.ID})
 }
 
+// validateCapabilities 校验能力名称列表：数量与单项长度受限，且每项必须为
+// 大写字母开头的 Linux capability 名称（如 NET_ADMIN）。校验通过返回空串，否则返回错误消息。
+func validateCapabilities(field string, values []string) string {
+	if len(values) > maxCapabilityCount {
+		return "too many " + field + " entries"
+	}
+	for _, capability := range values {
+		if len(capability) == 0 || len(capability) > maxCapabilityLength || !capRe.MatchString(capability) {
+			return "invalid " + field + " entry"
+		}
+	}
+	return ""
+}
+
 // buildCreateContainerRequest 校验创建容器请求并映射为 Docker API 请求体。
 // 校验失败时返回非空错误消息（面向 400 响应），成功时错误消息为空。
 func buildCreateContainerRequest(req CreateContainerRequest) (*dockerContainerCreateRequest, string) {
@@ -615,6 +649,13 @@ func buildCreateContainerRequest(req CreateContainerRequest) (*dockerContainerCr
 	if req.Network != "" && !idRe.MatchString(req.Network) {
 		return nil, "invalid network name"
 	}
+	// 能力名称严格校验大写白名单格式，避免把任意字符串写入 HostConfig。
+	if errMsg := validateCapabilities("capAdd", req.CapAdd); errMsg != "" {
+		return nil, errMsg
+	}
+	if errMsg := validateCapabilities("capDrop", req.CapDrop); errMsg != "" {
+		return nil, errMsg
+	}
 	// 环境变量逐项校验 KEY=VALUE：必须有 "=" 且键非空、不含换行/NUL。
 	for _, item := range req.Env {
 		idx := strings.IndexByte(item, '=')
@@ -637,8 +678,11 @@ func buildCreateContainerRequest(req CreateContainerRequest) (*dockerContainerCr
 				Name:              restartPolicy,
 				MaximumRetryCount: 0,
 			},
-			Memory:   req.Memory,
-			NanoCpus: req.NanoCpus,
+			Memory:     req.Memory,
+			NanoCpus:   req.NanoCpus,
+			Privileged: req.Privileged,
+			CapAdd:     req.CapAdd,
+			CapDrop:    req.CapDrop,
 		},
 	}
 

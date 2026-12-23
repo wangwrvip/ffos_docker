@@ -81,6 +81,7 @@ onBeforeUnmount(() => {
           容器
         </RouterLink>
         <RouterLink class="nav-link" active-class="active" to="/images">镜像</RouterLink>
+        <RouterLink class="nav-link" active-class="active" to="/registry">镜像仓库</RouterLink>
         <RouterLink class="nav-link" active-class="active" to="/compose">Compose</RouterLink>
         <RouterLink class="nav-link" active-class="active" to="/networks">网络</RouterLink>
         <RouterLink class="nav-link" active-class="active" to="/settings">设置</RouterLink>
