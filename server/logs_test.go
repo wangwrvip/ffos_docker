@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,6 +55,158 @@ func dialAdminWS(t *testing.T, serverURL, path string) *websocket.Conn {
 		_ = conn.Close()
 	})
 	return conn
+}
+
+// dialWSWithOrigin 以管理员身份并携带指定 Origin 发起 WebSocket 握手。
+// origin 为空时不设置 Origin 头，模拟非浏览器/CLI 客户端。
+func dialWSWithOrigin(serverURL, path, origin string) (*websocket.Conn, *http.Response, error) {
+	header := adminHeaders()
+	if origin != "" {
+		header.Set("Origin", origin)
+	}
+	return websocket.DefaultDialer.Dial(wsURLFor(serverURL, path), header)
+}
+
+// TestWebSocketOriginCheck 验证 WebSocket 升级的同源 Origin 防御：
+//   - Origin 与请求 Host 相同允许升级；
+//   - 缺少 Origin（非浏览器客户端）允许升级；
+//   - 跨 Host 或格式非法的 Origin 在升级前返回 403，且不打开 Docker 日志流、不附加 exec。
+func TestWebSocketOriginCheck(t *testing.T) {
+	// newLogsServer 创建带假 DockerAPI 的日志测试服务器，并返回 Stream 调用计数。
+	newLogsServer := func(t *testing.T) (*httptest.Server, *atomic.Int32) {
+		t.Helper()
+		var streamCalls atomic.Int32
+		docker := &fakeDockerAPI{
+			getFunc: func(ctx context.Context, path string, out any) error {
+				return decodeFixture(out, `{"Config":{"Tty":false}}`)
+			},
+			streamFunc: func(ctx context.Context, method, path string, body any) (*http.Response, error) {
+				streamCalls.Add(1)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(bytes.NewReader(muxFrame(1, []byte("hello\n")))),
+				}, nil
+			},
+		}
+		app := NewApp(docker, t.TempDir(), t.TempDir())
+		srv := httptest.NewServer(app.Handler())
+		t.Cleanup(srv.Close)
+		return srv, &streamCalls
+	}
+
+	t.Run("same-host origin allowed", func(t *testing.T) {
+		srv, _ := newLogsServer(t)
+		conn, resp, err := dialWSWithOrigin(srv.URL, "/api/containers/c1/logs?follow=1", srv.URL)
+		if err != nil {
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			t.Fatalf("same-host origin dial error = %v", err)
+		}
+		defer conn.Close()
+		logs := readLogFrames(t, conn, 2*time.Second)
+		if len(logs) != 1 || logs[0].Text != "hello" {
+			t.Fatalf("logs = %+v, want one hello line", logs)
+		}
+	})
+
+	t.Run("missing origin allowed", func(t *testing.T) {
+		srv, _ := newLogsServer(t)
+		conn, resp, err := dialWSWithOrigin(srv.URL, "/api/containers/c1/logs?follow=1", "")
+		if err != nil {
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			t.Fatalf("missing origin dial error = %v", err)
+		}
+		defer conn.Close()
+		logs := readLogFrames(t, conn, 2*time.Second)
+		if len(logs) != 1 || logs[0].Text != "hello" {
+			t.Fatalf("logs = %+v, want one hello line", logs)
+		}
+	})
+
+	t.Run("cross-host origin rejected", func(t *testing.T) {
+		srv, streamCalls := newLogsServer(t)
+		conn, resp, err := dialWSWithOrigin(srv.URL, "/api/containers/c1/logs", "http://evil.example")
+		if err == nil {
+			_ = conn.Close()
+			t.Fatal("cross-host origin dial unexpectedly succeeded")
+		}
+		if resp == nil {
+			t.Fatalf("cross-host origin dial: missing HTTP response: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("cross-host origin status = %d, want 403", resp.StatusCode)
+		}
+		if calls := streamCalls.Load(); calls != 0 {
+			t.Fatalf("Docker Stream called %d times for rejected origin, want 0", calls)
+		}
+	})
+
+	t.Run("malformed origin rejected", func(t *testing.T) {
+		srv, streamCalls := newLogsServer(t)
+		for _, origin := range []string{"://bad", "http://[::1", "null"} {
+			t.Run(origin, func(t *testing.T) {
+				conn, resp, err := dialWSWithOrigin(srv.URL, "/api/containers/c1/logs", origin)
+				if err == nil {
+					_ = conn.Close()
+					t.Fatalf("malformed origin %q dial unexpectedly succeeded", origin)
+				}
+				if resp == nil {
+					t.Fatalf("malformed origin %q: missing HTTP response: %v", origin, err)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != http.StatusForbidden {
+					t.Fatalf("malformed origin %q status = %d, want 403", origin, resp.StatusCode)
+				}
+			})
+		}
+		if calls := streamCalls.Load(); calls != 0 {
+			t.Fatalf("Docker Stream called %d times for malformed origins, want 0", calls)
+		}
+	})
+
+	t.Run("cross-host origin rejected before exec attach", func(t *testing.T) {
+		execAPI := &fakeExecAPI{
+			attachFunc: func(ctx context.Context, execID string, tty bool) (*ExecStream, error) {
+				t.Errorf("ExecAttach should not be called for rejected origin (execID=%q)", execID)
+				return nil, errors.New("unexpected attach")
+			},
+		}
+		app := NewApp(&fakeDockerAPI{}, t.TempDir(), t.TempDir(), WithExecAPI(execAPI))
+		app.execRegistry.Add(ExecSession{
+			ExecID:      "e1",
+			ContainerID: "c1",
+			Owner:       "admin",
+			TTY:         true,
+		})
+		srv := httptest.NewServer(app.Handler())
+		defer srv.Close()
+
+		conn, resp, err := dialWSWithOrigin(srv.URL, "/api/exec/e1", "http://evil.example")
+		if err == nil {
+			_ = conn.Close()
+			t.Fatal("cross-host exec dial unexpectedly succeeded")
+		}
+		if resp == nil {
+			t.Fatalf("cross-host exec dial: missing HTTP response: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("cross-host exec status = %d, want 403", resp.StatusCode)
+		}
+		execAPI.mu.Lock()
+		attachCalls := execAPI.attachCalls
+		execAPI.mu.Unlock()
+		if attachCalls != 0 {
+			t.Fatalf("ExecAttach called %d times for rejected origin, want 0", attachCalls)
+		}
+		if _, ok := app.execRegistry.Get("e1"); !ok {
+			t.Fatal("exec session should remain after rejected upgrade")
+		}
+	})
 }
 
 // muxFrame 构造一条 Docker 8 字节多路复用帧：首字节为流类型，后 4 字节为大端长度。

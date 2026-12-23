@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -11,14 +12,29 @@ import (
 )
 
 // wsUpgrader 把普通 HTTP 请求升级为 WebSocket 连接。
-// 管理员鉴权在升级前由 requireAdmin 完成，因此这里允许任意 Origin
-// （实际来源由 ffos 网关与应用侧鉴权共同约束）。
+// 管理员鉴权在升级前由 requireAdmin 完成；此外还做同源 Origin 校验作为纵深防御：
+// ffos 网关注入管理员身份头时可能依赖浏览器 Cookie/会话，而网关会保留原始 Host，
+// 因此本应用可以按 Origin 与请求 Host 是否一致来阻断跨站 WebSocket 劫持（CSWSH）。
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
+	CheckOrigin:     checkSameHostOrigin,
+}
+
+// checkSameHostOrigin 实现同 Host 的 Origin 白名单校验：
+//   - 缺少 Origin 头时放行（非浏览器客户端/CLI，例如本地测试或工具调用）；
+//   - 存在 Origin 时必须能被解析出 Host，且与请求的 Host 大小写不敏感地相等；
+//   - 格式非法或跨 Host 的 Origin 一律拒绝，由 gorilla/websocket 在升级前返回 403。
+func checkSameHostOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
 		return true
-	},
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 // upgradeWS 把请求升级为 WebSocket 连接。
