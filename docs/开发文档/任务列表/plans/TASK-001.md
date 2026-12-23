@@ -1,5 +1,7 @@
 # ffos Docker 管理应用 Implementation Plan
 
+> **状态说明（2026-12-23）**：本文件是历史实施计划，TASK-001 全部任务已完成。最终实现与约束以 `docs/开发文档/详细设计/docker/README.md` 及代码为准；计划中若干早期描述已被后续设计/实现取代，例如 WebSocket `CheckOrigin` 已改为同源 Host 校验（而非恒 true）、Compose `up` 固定附加 `-d`、网络创建使用 `POST /networks/create`、`make web-test` 含确认弹窗逻辑测试且构建由 `make web-build` 负责、socket 权限为 0600。步骤复选框保持计划原文，不代表未完成。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 为 ffos 交付独立 Docker 管理应用 `com.ffos.docker`（容器/镜像/Compose/网络/设置），并在 ffos 主仓补齐 `docker` 权限声明与管理员 daemon 设置 API。

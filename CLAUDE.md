@@ -29,7 +29,7 @@
 ## 最容易违反的硬约束
 
 - 服务只监听 `FFOS_APP_SOCKET` 或 `127.0.0.1:$FFOS_APP_PORT`，禁止绑定公网地址。
-- 前端资源与 API 请求必须使用相对路径（如 `./app.js`、`api/hello`），禁止以 `/` 开头。
+- 前端资源与应用自身 API 请求必须使用相对路径（如 `./app.js`、`api/hello`），禁止以 `/` 开头；ffos 平台 API（`/api/v1/auth/me`、`/api/v1/docker/settings`）是同源根路径的明确例外。
 - 工作目录按应用安装目录对待，读取前端文件用相对路径；应用数据写入 `FFOS_APP_DATA_DIR`、配置写入 `FFOS_APP_CONFIG_DIR`，不得写程序目录。
 - `bin/server` 仍是占位脚本时 `make pack` 会拒绝打包，打包前必须先 `make build`。
 - 不依赖 ffos 内部 Go 包；`go.mod` 只保留标准库。

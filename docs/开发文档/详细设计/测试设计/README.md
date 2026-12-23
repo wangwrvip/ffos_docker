@@ -34,4 +34,4 @@
 
 ## 执行入口
 
-统一入口为 `make test`（Go 单元测试）与 `make web-test`（前端类型检查/构建）；ffos 主仓用 `go test ./internal/apps/... ./internal/httpapi/... ./internal/dockerdaemon/...`。执行结果与失败日志记录到测试记录文档。
+统一入口为 `make test`（Go 单元测试）、`make web-test`（前端类型检查与确认弹窗逻辑测试）与 `make web-build`（前端构建）；ffos 主仓用 `go test ./internal/apps/... ./internal/httpapi/... ./internal/dockerdaemon/...`。执行结果与失败日志记录到测试记录文档。

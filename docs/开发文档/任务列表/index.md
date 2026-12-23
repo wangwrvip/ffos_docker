@@ -26,7 +26,7 @@
 
 | 编号 | 标题 | 需求 | 设计 | 用例 | 审核 | 模块 | 状态 | 档位 | 文档 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-001 | ffos Docker 管理应用 | REQ-001 | 详细设计/docker/README.md | 详细设计/测试设计/用例/docker.md | — | docker | 已完成 | full | [plans/TASK-001.md](plans/TASK-001.md) |
+| TASK-001 | ffos Docker 管理应用 | REQ-001 | 详细设计/docker/README.md | 详细设计/测试设计/用例/docker.md | 规范/文档审核报告_20261223.md | docker | 已完成 | full | [plans/TASK-001.md](plans/TASK-001.md) |
 
 关联列写相对文档根的纯文本路径；没有的写 `—`。若用 Markdown 链接，链接按本文件所在目录解析，用 `../` 指回文档根。纯重构 / 杂务的需求列写 `—`。
 

@@ -77,4 +77,4 @@ make pack
 ffos-app validate .
 ```
 
-将生成的 `.opkg` 上传到 ffos 应用中心安装（安装时需通过 `app-key.json` 授权校验与宿主机 `docker` 组/socket 检查），安装后访问 `/apps/com.ffos.docker/`。应用接口与静态资源均使用相对路径，适配 ffos 网关子路径。
+将生成的 `.opkg` 上传到 ffos 应用中心安装（安装时需通过 `app-key.json` 授权校验与宿主机 `docker` 组/socket 检查），安装后访问 `/apps/com.ffos.docker/`。应用自身接口与静态资源均使用相对路径，适配 ffos 网关子路径；平台 API（`/api/v1/auth/me`、`/api/v1/docker/settings`）为同源根路径的明确例外。

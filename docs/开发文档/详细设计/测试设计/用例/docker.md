@@ -21,7 +21,7 @@
 | TC-DOCKER-009 | REQ-001 | ffos 主仓 API 测试环境 | 管理员 `PATCH /api/v1/docker/settings` 缺/错 CSRF | 403 `CSRF_INVALID` | `internal/httpapi` `TestDockerSettingsPatchRequiresCSRFAndValidates` | 通过 |
 | TC-DOCKER-010 | REQ-001 | ffos 主仓 API 测试环境 | `PATCH` 非法 JSON/未知字段/非法镜像源/代理/dataRoot/liveRestore | 400 `DOCKER_SETTINGS_INVALID`，文件不变、不调用 systemctl | `internal/httpapi` `TestDockerSettingsPatchRequiresCSRFAndValidates`；`internal/dockerdaemon` `TestPatchValidation` | 通过 |
 | TC-DOCKER-011 | REQ-001 | ffos 主仓 API 测试环境 | `PATCH` 合法字段且 daemon.json 含未知键 | 白名单键更新、未知键保留、写 `.bak`、调用 restart、写审计（detail 仅键名） | `internal/httpapi` `TestDockerSettingsPatchSuccessAndAudit`；`internal/dockerdaemon` `TestPatchUpdatesWhitelistAndPreservesUnknown` | 通过 |
-| TC-DOCKER-012 | REQ-001 | ffos 主仓 API 测试环境 | restart 失败 | 恢复旧 daemon.json，随后 `systemctl start docker` 恢复服务；恢复成功/失败均返回 500 `DOCKER_RESTART_FAILED` 且错误包含对应说明 | `internal/dockerdaemon` `TestPatchRestartFailureRollsBack`、`TestPatchRestartFailureStartFails`、`TestPatchRestartFailureAfterEmptyConfig`；`internal/httpapi` `TestDockerSettingsPatchRestartFailure` | 通过 |
+| TC-DOCKER-012 | REQ-001 | ffos 主仓 API 测试环境 | restart 失败 | 恢复旧 daemon.json，随后 `systemctl start docker` 恢复服务；`Store.Patch` 内部错误区分恢复成功/失败，HTTP 统一返回 500 `DOCKER_RESTART_FAILED`（消息 `failed to restart docker`） | `internal/dockerdaemon` `TestPatchRestartFailureRollsBack`、`TestPatchRestartFailureStartFails`、`TestPatchRestartFailureAfterEmptyConfig`；`internal/httpapi` `TestDockerSettingsPatchRestartFailure` | 通过 |
 | TC-DOCKER-013 | REQ-001 | 应用后端测试 | 无身份头/普通用户头调用 `/api/*` | 401 `AUTH_REQUIRED` / 403 `FORBIDDEN`，不调用 Docker | `server` `TestRequireAdmin`、`TestContainerRoutesRequireAdmin`（其余路由共用同一中间件） | 通过 |
 | TC-DOCKER-014 | REQ-001 | 应用后端 + 假 Docker API | 容器列表/详情/启停/重启/删除 | 调用对应 Docker 路径并返回归一化结果；不存在返回 404 | `server` `TestListContainersMapping`、`TestInspectContainerMapping`、`TestContainerActionsAndRemove` | 通过 |
 | TC-DOCKER-015 | REQ-001 | 应用后端 + 假 Docker API | 创建容器参数校验与映射（端口/卷/重启策略/命令/入口点） | 合法请求映射到 `/containers/create`；非法名/镜像返回 400 | `server` `TestCreateContainerValidationAndMapping` | 通过 |
@@ -39,7 +39,7 @@
 | TC-DOCKER-027 | REQ-001 | 应用后端数据目录 + 符号链接项目目录 | 列表/动作/保存访问指向外部目录的符号链接项目 | 扫描忽略；动作返回 400 `COMPOSE_NOT_MANAGED`；保存拒绝且外部文件不变 | `server` `TestComposeRejectsSymlinkProjectDirectory` | 通过 |
 | TC-DOCKER-028 | REQ-001 | ffos 主仓 `dockerdaemon` | 并发提交 `registryMirrors` 与 `liveRestore` 两个 PATCH | 互斥锁串行化，最终文件同时保留两项、restart 调用两次 | `internal/dockerdaemon` `TestPatchConcurrentNoLostUpdate`（`go test -race` 通过） | 通过 |
 | TC-DOCKER-029 | REQ-001 | 前端源码与构建产物 | grep 检查原生对话框调用；运行确认弹窗逻辑测试；在 sandbox iframe 中执行删除确认/取消/ESC/遮罩流程 | `frontend/src` 无原生 confirm/alert/prompt；逻辑测试通过；sandbox 下原生 confirm 返回 false，自定义弹窗支持取消/ESC/遮罩/确认删除并自动聚焦 | `frontend/scripts/confirm-test.mjs`；Firefox headless + geckodriver 临时 harness（`测试报告.md` 记录） | 通过 |
-| TC-DOCKER-030 | REQ-001 | 容器详情日志 WS 关闭/错误 | 关闭或异常断开日志 WS 后再次点击开始日志 | `logActive` 复位，按钮恢复「开始日志」可重连 | 无自动化 UI 测试；`vue-tsc` 类型检查 + 代码审查 | 部分验证（未做浏览器重连点击测试） |
+| TC-DOCKER-030 | REQ-001 | 容器详情日志 WS 关闭/错误 | 关闭或异常断开日志 WS 后再次点击开始日志 | `logActive` 复位，按钮恢复「开始日志」可重连 | 无自动化 UI 测试；`vue-tsc` 类型检查 + 代码审查 | 部分通过（未做浏览器重连点击测试） |
 | TC-DOCKER-031 | REQ-001 | 应用构建产物 | `make pack` 后检查 `.opkg` 内容 | 包含 manifest/icon/bin/ui，且不含 `.claude`、`.doc-kit`、`.superpowers`、`fnos.host`、`node_modules`、`dist`、`*.opkg` | 命令 `tar -tzf` 内容检查 | 通过 |
 | TC-DOCKER-032 | REQ-001 | 本机 Docker | 通过 API 创建唯一测试网络后删除 | 返回 201 与 id；Docker 中可见；DELETE 204 后 Docker/列表均不存在 | 手工冒烟（真实 `POST /networks/create` 修复后验证） | 通过 |
 

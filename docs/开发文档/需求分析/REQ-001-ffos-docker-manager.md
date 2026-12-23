@@ -3,7 +3,7 @@
 | 属性 | 值 |
 | --- | --- |
 | 需求编号 | REQ-001 |
-| 状态 | 已完成 |
+| 状态 | 已完成（待真机验收） |
 | 涉及模块 | 详细设计/docker/README.md；ffos 主仓 internal/apps、internal/httpapi、internal/dockerdaemon |
 | 关联任务 | TASK-001 |
 
@@ -36,9 +36,15 @@ ffos 第一版（Ubuntu 22.04/24.04 Web 管理桌面）明确不内置 Docker/�
 | AC-7 | ffos 新增管理员 Docker 设置 API（`GET/PATCH /api/v1/docker/settings`）：白名单校验 daemon.json、原子写入、重启 docker.service、CSRF 校验与审计；应用设置页可读写，ffos 不可用时降级只读 | `go test ./internal/httpapi/... ./internal/dockerdaemon/...` + 手工验证 |
 | AC-8 | 前端 `npm run build`、后端 `go test ./...`、`make pack` 通过；文档自检 0 error | 命令执行记录 |
 
+### 验收说明与残留风险
+
+- AC-1、AC-3、AC-4、AC-5、AC-6、AC-8 已通过自动化测试、本机 Docker/WebSocket 冒烟与生产 sandbox 浏览器验证。
+- AC-2 的应用接口/页面/WebSocket 已在 `ffos-app dev` 网关下验证；真实 ffos 系统安装 `.opkg`（专用用户、systemd `SupplementaryGroups=docker`、`/apps/<id>/` 网关）待目标环境验收。
+- AC-7 的 ffos 设置 API 自动化测试通过；应用设置页在 `ffos-app dev` 下走降级只读路径，真实 root/systemctl 的读写与重启流程及设置页手工验收待目标环境执行。风险已登记在 `测试记录/测试报告.md`。
+
 ## 变更记录
 
 | 日期 | 变更内容 | 原因 |
 | --- | --- | --- |
 | 2026-12-23 | 新建需求卡 | 用户提出为 ffos 做 Docker 管理工具（与飞牛实现不同） |
-| 2026-12-23 | 最终整分支审查修复完成并通过自动化/本机 Docker 冒烟/沙箱浏览器验证；状态更新为已完成 | TASK-001 最终审查修复与测试记录 |
+| 2026-12-23 | 最终整分支审查修复完成并通过自动化/本机 Docker 冒烟/沙箱浏览器验证；状态更新为已完成（待真机验收） | TASK-001 最终审查修复、文档审核与测试记录 |

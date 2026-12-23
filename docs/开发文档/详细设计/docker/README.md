@@ -60,7 +60,7 @@ error ValidateManifest(Manifest m)
   错误码：无（错误以哨兵包装返回）
 ```
 
-- `schemaVersion` 允许 `1` 或 `2`；`1` 必须不带 `permissions`（出现即 `ErrInvalid`）。
+- `schemaVersion` 允许 `1` 或 `2`；`1` 不允许非空 `permissions`（`permissions: []` 视同未声明，非空则 `ErrInvalid`）。
 - `permissions` 允许值集合目前仅 `{"docker"}`；空数组视为未声明；重复项报错；未知权限报错。
 - 声明 `permissions` 必须同时声明 `service`（静态应用声明权限报错）。
 
@@ -79,8 +79,8 @@ string renderUnit(Manifest manifest, installDir, dataPath, configPath, socketPat
 安装前置校验（`internal/apps/manager.go`，在创建目录/用户之前执行）：
 
 ```text
-error checkPermissions(Manifest m) 
-  参数：m —— manifest
+func (m *Manager) checkPermissions(manifest Manifest) error
+  参数：manifest —— 解析后的 manifest
   返回：nil 表示所需权限可用；否则返回 ErrDockerUnavailable 包装的错误
   错误码：ErrDockerUnavailable（新增哨兵）
 ```
@@ -120,13 +120,13 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 校验与行为：
 
 - `registryMirrors`：最多 32 项，每项为 `http://` 或 `https://` 且 host 非空、不含空白/控制字符。
-- `proxies`：仅允许 `http-proxy`、`https-proxy`、`no-proxy`；前两项为空或 http/https/socks5 URL；`no-proxy` 为逗号分隔主机列表（无空白）。
-- `dataRoot`：绝对路径（以 `/` 开头）、不含 `..` 与控制字符；空串拒绝。
+- `proxies`：仅允许 `http-proxy`、`https-proxy`、`no-proxy`；前两项为空或 http/https/socks5 URL；`no-proxy` 为空字符串或逗号分隔主机列表字符串，实现仅拒绝空白与控制字符（不逐项解析主机格式）。
+- `dataRoot`：非空、绝对路径（以 `/` 开头）、已是规范化路径（`filepath.Clean(raw) == raw`，即拒绝尾部斜杠、冗余斜杠、`.` 段等）、不含 `..` 段与控制字符。
 - `liveRestore`：布尔值。
-- 写入：读取现有 `/etc/docker/daemon.json`（缺失按 `{}` 视为空配置，GET 返回归一化默认值 `registryMirrors: []`、`proxies` 三键空串、`dataRoot: ""`、`liveRestore: false`，状态码 200），只改白名单对应键（`registry-mirrors`、`proxies`、`data-root`、`live-restore`），保留其它未知键；临时文件 + `fsync` + `chmod 0644` + 原子重命名；保留 `.bak` 备份。
-- 字段语义：PATCH 中未出现的键保持不变；出现的键整体替换该键——`registryMirrors: []` 删除 `registry-mirrors` 键；`proxies` 整体替换（仅写入非空键，三项皆空则删除 `proxies` 键）；`dataRoot` 必须非空；`liveRestore` 显式写入 `true`/`false`。写入前与现有配置做语义比较：无实际变化时不写文件、不重启 `docker`，直接返回 200，且不记录修改审计。
+- 写入：读取现有 `/etc/docker/daemon.json`（缺失按 `{}` 视为空配置，GET 返回归一化默认值 `registryMirrors: []`、`proxies` 三键空串、`dataRoot: ""`、`liveRestore: false`，状态码 200），只改白名单对应键（`registry-mirrors`、`proxies`、`data-root`、`live-restore`），保留其它未知键；临时文件 + `fsync` + `chmod 0644` + 原子重命名；原文件存在时写 `.bak` 备份（原文件缺失时不生成 `.bak`）。
+- 字段语义：PATCH 中未出现的键保持不变；出现的键整体替换该键——`registryMirrors: []` 删除 `registry-mirrors` 键；`proxies` 整体替换（仅写入非空键，三项皆空则删除 `proxies` 键）；`dataRoot` 必须非空；`liveRestore` 显式写入 `true`/`false`。写入前与现有配置做语义比较（`registryMirrors` 顺序不同视为变化）：无实际变化时不写文件、不重启 `docker`，直接返回 200，且不记录修改审计。
 - 错误分界：daemon.json 不可读或不是合法 JSON → `500 DOCKER_SETTINGS_READ_FAILED`（PATCH 不触碰文件）；写入失败 → `500 DOCKER_SETTINGS_APPLY_FAILED`。
-- 重启：有实际变化时执行 `systemctl restart docker`；失败时先恢复原文件，随后以同一 runner/context 尽力执行 `systemctl start docker` 恢复服务：恢复成功返回 `500 DOCKER_RESTART_FAILED`，错误信息注明旧配置已恢复且 Docker 已启动；恢复/启动失败则错误信息同时包含重启错误与启动错误（仍为 `500 DOCKER_RESTART_FAILED`，因为请求的变更未生效）。`Store.Patch` 以互斥锁串行化读-改-写、`.bak` 与重启流程，避免并发 PATCH 丢失更新。`status.active` 取 `systemctl is-active docker` 输出等于 `active`；`docker.service` 不存在或查询失败时为 `false`（但该查询失败不使 GET/PATCH 报错）。
+- 重启：有实际变化时执行 `systemctl restart docker`；失败时先恢复原文件，随后以同一 runner/context 尽力执行 `systemctl start docker` 恢复服务。`Store.Patch` 返回的 `ErrRestartFailed` 内部错误区分“已恢复旧配置并已启动 docker”与“已恢复旧配置但重新启动 docker 失败（同时含 restart 与 start 错误）”；HTTP 层不向客户端泄露内部错误细节，统一返回 `500 DOCKER_RESTART_FAILED`，消息固定为 `failed to restart docker`。`Store.Patch` 以互斥锁串行化读-改-写、`.bak` 与重启流程，避免并发 PATCH 丢失更新。`status.active` 取 `systemctl is-active docker` 输出等于 `active`；`docker.service` 不存在或查询失败时为 `false`（但该查询失败不使 GET/PATCH 报错）。
 - PATCH 成功响应体与 GET 相同（`{settings, status}`，200）。
 - 审计：`action="docker.settings.update"`，`target="docker"`，`detail` 只记录被修改的键名列表（不记录代理 URL 中的凭据）。
 - 错误码汇总：`400 DOCKER_SETTINGS_INVALID`、`500 DOCKER_SETTINGS_READ_FAILED`、`500 DOCKER_SETTINGS_APPLY_FAILED`、`500 DOCKER_RESTART_FAILED`。
@@ -164,7 +164,7 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 | DELETE | `/api/networks/{id}` | 删除网络 |
 | GET | `/api/compose` | 项目列表（见下方 managed 规则）：`{name, managed, composeFile, containers[], runningCount}` |
 | POST | `/api/compose` | 创建/保存 managed 项目：`{name,composeFile}`（写入 `FFOS_APP_DATA_DIR/compose/<name>/docker-compose.yml`） |
-| POST | `/api/compose/{name}/{action}` | 仅 managed 项目；action ∈ `up`/`down`/`stop`/`start`/`restart`/`build`；非 managed 返回 `400 COMPOSE_NOT_MANAGED`；命令正常结束（含非零退出码）返回 `200 {exitCode,stdout,stderr}`；单次动作超时 120s，启动失败/超时返回 `502 COMPOSE_FAILED` |
+| POST | `/api/compose/{name}/{action}` | 仅 managed 项目；action ∈ `up`/`down`/`stop`/`start`/`restart`/`build`（`up` 固定追加 `-d`，即 `up -d`）；非 managed 返回 `400 COMPOSE_NOT_MANAGED`；命令正常结束（含非零退出码）返回 `200 {exitCode,stdout,stderr}`；单次动作超时 120s，启动失败/超时返回 `502 COMPOSE_FAILED` |
 | WS | `/api/compose/{name}/logs?follow=1&tail=200` | Compose 项目日志流（GET 升级 WebSocket；仅 managed 项目，非 managed 返回 400 `COMPOSE_NOT_MANAGED`；合并 stdout/stderr，`stream` 固定 `stdout`） |
 | DELETE | `/api/compose/{name}?files=1` | 仅 managed 项目：`down` 正常结束后返回 `200 {exitCode,stdout,stderr}`，`files=1` 时删除项目目录（含 down 非零退出码）；执行失败/超时返回 `502 COMPOSE_FAILED` 且保留目录 |
 
@@ -183,7 +183,7 @@ WebSocket 协议：
 
 ### 5. 前端与 ffos 平台交互
 
-- 应用内资源与 API 一律使用相对路径（Vite `base: './'`、Vue Router hash 路由），适配 `/apps/<id>/` 子路径。
+- 应用自身资源与 API 请求使用相对路径（Vite `base: './'`、Vue Router hash 路由），适配 `/apps/<id>/` 子路径；ffos 平台 API 固定为同源根路径（`/api/v1/auth/me`、`/api/v1/docker/settings`，不属于应用前缀，故使用绝对路径作为明确例外）。
 - 设置页直接以同源浏览器会话调用 ffos API：先 `GET /api/v1/auth/me` 取 `csrfToken`，写操作带 `X-CSRF-Token`；接口 404/不可用时（如 `ffos-app dev`）设置页降级为只读展示 `/api/system/info`，不阻塞其他页面。
 - 主题：监听 Host Bridge `ffos:context`（`v: 1`）的 `theme`；`locale` 当前未使用（仅应用 theme），缺省不依赖宿主也能渲染。
 - 确认弹窗：ffos 桌面 iframe sandbox 不含 `allow-modals`，原生 `alert/confirm/prompt` 被禁用（`confirm` 恒返回 `false`）。应用提供 `frontend/src/confirm.ts`（`askConfirm`/`resolveConfirm` 单例状态）与 `frontend/src/components/ConfirmDialog.vue`（挂载于 `App.vue`），组件带 `role="dialog"`、`aria-modal="true"`，支持 ESC/取消按钮/遮罩点击关闭、打开时聚焦确认按钮、防重复结算；容器/镜像/Compose/网络删除与清理、设置保存均改用应用内确认框。
@@ -191,11 +191,11 @@ WebSocket 协议：
 ## 数据结构
 
 - `apps.Manifest`（ffos 主仓，JSON 持久化到 DB）：新增 `Permissions []string json:"permissions,omitempty"`；仅 v2 可出现。
-- `dockerdaemon.Settings`（非持久化，读写 `/etc/docker/daemon.json`）：`RegistryMirrors []string`（JSON `registry-mirrors`）、`Proxies map[string]string`、`DataRoot string`（`data-root`）、`LiveRestore bool`（`live-restore`）。
-- `DaemonFile`：`map[string]json.RawMessage`（保留未知键，不丢用户手写配置）。
-- 应用后端 `DockerClient`：`{socketPath, httpClient}`；`apiVersion` 字符串（启动/首次请求时 `/_ping` 获取）。
+- `dockerdaemon.Settings`（非持久化，读写 `/etc/docker/daemon.json`）：`RegistryMirrors []string json:"registryMirrors"`、`Proxies Proxies json:"proxies"`（结构体字段 `HTTPProxy`/`HTTPSProxy`/`NoProxy`，JSON `http-proxy`/`https-proxy`/`no-proxy`）、`DataRoot string json:"dataRoot"`、`LiveRestore bool json:"liveRestore"`；对应 daemon.json 内部键为 `registry-mirrors`、`proxies`、`data-root`、`live-restore`。
+- `dockerdaemon.fileState`（包内未导出）：`entries map[string]json.RawMessage`（保留未知键，不丢用户手写配置）、`content []byte`（原文件字节，用于 `.bak`/回滚）、`existed bool`。
+- 应用后端 `DockerClient`：`{socketPath, baseURL, hc, streamHC, mu, apiVersion}`；`apiVersion` 在首次请求时经 `/_ping` 惰性协商并加锁缓存（非启动时获取）。
 - `ExecSession`（内存，TTL 1h）：`{execID, containerID, ownerUsername, tty, createdAt}`。
-- `ComposeProjectView`：`{name, managed, composeFile, containers:[{id,name,state,status,service}], runningCount}`。
+- `ComposeProject`：`{name, managed, composeFile, containers:[ComposeContainer{id,name,state,status,service}], runningCount}`。
 
 ## 流程
 
@@ -204,8 +204,8 @@ WebSocket 协议：
 3. **容器日志**：浏览器 WebSocket → 网关（WebSocket 透传）→ 应用后端校验管理员 → Docker `/containers/{id}/logs?follow=...` → 解复用后逐行推 JSON。
 4. **容器终端**：`POST /api/containers/{id}/exec` 创建并登记 exec 会话 → 浏览器连 `WS /api/exec/{execId}` → 后端以 `Upgrade: tcp` 附加 Docker exec 流 → 双向转发 input/output/resize；流结束发 `exit`。
 5. **镜像拉取**：`WS /api/images/pull?image=...` → Docker `/images/create?fromImage=...&tag=...` → 将进度 JSON 归一化推送，完成后发 `done`。
-6. **Compose**：`POST /api/compose` 校验名称并写文件（`0700` 目录、`0600` 文件）→ 动作接口以固定 argv 执行 `docker compose -p <name> -f <file> <fixed action>`（`SysProcAttr{Setpgid:true}`，超时 120s 杀进程组）→ 返回退出码/输出（非零退出码仍 200）；删除先固定 argv `down`，正常结束后 `files=1` 删除目录；日志流以合并 stdout/stderr 的 `logs --tail N [--follow] --no-color` 运行并逐行推送（`stream` 固定 `stdout`）；`docker compose` 缺失（启动探测失败）时返回 503 `COMPOSE_UNAVAILABLE`。
-7. **Daemon 设置**：设置页 `GET /api/v1/docker/settings`（管理员）→ 返回白名单字段与 `status.active`；`PATCH`（管理员 + CSRF）→ 校验字段 → 读 daemon.json（保留未知键）→ 原子写 + `.bak` → `systemctl restart docker` → 成功回 200 并写审计；重启失败恢复旧文件并尽力 `systemctl start docker` 恢复服务，仍回 500 `DOCKER_RESTART_FAILED` 并在消息中说明恢复结果。
+6. **Compose**：`POST /api/compose` 校验名称并写文件（`0700` 目录、`0600` 文件）→ 动作接口以固定 argv 执行 `docker compose -p <name> -f <file> <fixed action>`（`up` 追加 `-d`，即 `up -d`；`SysProcAttr{Setpgid:true}`，超时 120s 杀进程组）→ 返回退出码/输出（非零退出码仍 200）；删除先固定 argv `down`，正常结束后 `files=1` 删除目录；日志流以合并 stdout/stderr 的 `logs --tail N [--follow] --no-color` 运行并逐行推送（`stream` 固定 `stdout`）；`docker compose` 缺失（启动探测失败）时返回 503 `COMPOSE_UNAVAILABLE`。
+7. **Daemon 设置**：设置页 `GET /api/v1/docker/settings`（管理员）→ 返回白名单字段与 `status.active`；`PATCH`（管理员 + CSRF）→ 校验字段 → 读 daemon.json（保留未知键）→ 原子写 + `.bak` → `systemctl restart docker` → 成功回 200 并写审计；重启失败恢复旧文件并尽力 `systemctl start docker` 恢复服务，HTTP 统一回 500 `DOCKER_RESTART_FAILED`（消息 `failed to restart docker`，恢复细节保留在 `Store.Patch` 内部错误中）。
 
 ## 依赖
 
@@ -232,3 +232,4 @@ WebSocket 协议：
 | 2026-12-23 | 0.1.0 | 初稿：REQ-001 / TASK-001 详细设计 |
 | 2026-12-23 | 0.1.0 | 同步实现细节：容器动作合并路由、镜像拉取 GET/WS、Compose 日志合并输出与退出语义、打包排除项与产物说明 |
 | 2026-12-23 | 0.1.0 | 最终整分支审查修复：补充 socket 0600 信任边界、WS 同源 Origin 校验、exec 惰性清理与断开关闭流、Compose 符号链接目录拒绝、daemon 重启失败回滚恢复、应用内确认弹窗、locale 未使用说明与 `.claude` 打包排除 |
+| 2026-12-23 | 0.1.0 | 文档审核修订：对齐数据结构真实类型/字段与懒加载时机、v1 空 permissions 语义、校验规则边界、`.bak`/语义比较条件、Compose `up -d`、HTTP 通用重启错误信息、平台 API 绝对路径例外与方法签名 |
