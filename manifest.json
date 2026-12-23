@@ -1,15 +1,17 @@
 {
-  "schemaVersion": 1,
-  "id": "com.example.app",
-  "name": "Example App",
+  "schemaVersion": 2,
+  "id": "com.ffos.docker",
+  "name": "Docker 管理",
   "version": "0.1.0",
-  "description": "Example App ffos app",
+  "description": "ffos Docker 管理应用：容器、镜像、Compose 项目与网络管理",
   "icon": "icon.svg",
+  "publisher": "ffos",
   "trust": "trusted",
   "entry": {
     "type": "iframe",
     "path": "/"
   },
+  "permissions": ["docker"],
   "service": {
     "command": [
       "bin/server"
