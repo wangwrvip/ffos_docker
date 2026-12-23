@@ -110,16 +110,22 @@ function sameStringArray(a: string[], b: string[]): boolean {
   return a.every((item, idx) => item === b[idx])
 }
 
-/** 根据失败原因生成降级提示；404/401/403/网络错误都降级为只读。 */
+/** 根据失败原因生成降级提示：区分 API 不存在/网络不可达、权限不足与读取失败。 */
 function platformUnavailableMessage(err: unknown): string {
   if (err instanceof ApiError) {
+    if (err.status === 404) {
+      // 平台未提供该接口（如旧版 ffos）：使用与需求文档一致的降级原文。
+      return '当前平台未提供 Docker 设置 API，仅显示只读信息'
+    }
     if (err.status === 401 || err.status === 403) {
       return '当前会话无权访问平台 Docker 设置 API，仅显示只读信息。'
     }
-    return `当前平台未提供 Docker 设置 API（${err.code}: ${err.message}），仅显示只读信息。`
+    // 5xx 等读取失败保留后端具体错误信息，避免误报为「API 不存在」。
+    const detail = err.code ? `${err.message}（${err.code}）` : err.message
+    return `读取 Docker 设置失败：${detail}，仅显示只读信息。`
   }
-  // fetch 网络错误（如 ffos-app dev 下无平台接口）统一降级。
-  return '当前平台未提供 Docker 设置 API，仅显示只读信息。'
+  // fetch 网络错误/宿主不可达（如 ffos-app dev 下无平台接口）按 API 不可用降级。
+  return '当前平台未提供 Docker 设置 API，仅显示只读信息'
 }
 
 /** 加载平台 Docker 设置；任何失败都降级为只读，不阻塞其他页面。 */

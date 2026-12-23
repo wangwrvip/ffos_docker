@@ -267,9 +267,8 @@ async function openTerminal(): Promise<void> {
       } else if (msg.type === 'exit') {
         const codeText = typeof msg.code === 'number' ? `，退出码 ${msg.code}` : ''
         termStatus.value = `会话已结束${codeText}`
-        t.write(`\r\n[会话已结束${codeText}]\r\n`)
-        termRunning.value = false
-        closeTermSocket(false)
+        // 按协议要求：收到 exit 后关闭 WebSocket、销毁 xterm 并复位终端 UI 状态。
+        disposeTerminal()
       }
     }
     ws.onerror = () => {

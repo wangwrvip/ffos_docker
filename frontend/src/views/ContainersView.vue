@@ -23,8 +23,21 @@ const busy = reactive<Record<string, string>>({})
 const showCreate = ref(false)
 const formError = ref('')
 
-/** 新建容器表单输入（全部为字符串，提交时统一校验并转换为请求结构）。 */
-const form = reactive({
+/** 新建容器表单字段类型：number 输入在 Vue 3 中可能被 v-model 自动转为 number，故资源字段接受两种类型。 */
+interface CreateFormState {
+  image: string
+  name: string
+  restartPolicy: string
+  network: string
+  memoryMiB: string | number
+  nanoCpus: string | number
+  ports: string
+  volumes: string
+  env: string
+}
+
+/** 新建容器表单输入（提交时统一校验并转换为请求结构）。 */
+const form = reactive<CreateFormState>({
   image: '',
   name: '',
   restartPolicy: 'no',
@@ -213,9 +226,12 @@ async function createContainer(): Promise<void> {
     return
   }
 
+  // number 输入经 v-model 可能为 number，先统一转字符串再 trim，避免对数字调用 trim 抛 TypeError。
+  const memoryText = String(form.memoryMiB ?? '').trim()
+  const nanoCpusText = String(form.nanoCpus ?? '').trim()
   let memory = 0
-  if (form.memoryMiB.trim() !== '') {
-    const mib = Number(form.memoryMiB)
+  if (memoryText !== '') {
+    const mib = Number(memoryText)
     if (!Number.isFinite(mib) || mib < 0) {
       formError.value = '内存限制必须为非负数（MiB）'
       return
@@ -227,8 +243,8 @@ async function createContainer(): Promise<void> {
     }
   }
   let nanoCpus = 0
-  if (form.nanoCpus.trim() !== '') {
-    nanoCpus = Number(form.nanoCpus)
+  if (nanoCpusText !== '') {
+    nanoCpus = Number(nanoCpusText)
     if (!Number.isInteger(nanoCpus) || nanoCpus < 0) {
       formError.value = 'nanoCpus 必须为非负整数（1 核 = 1000000000）'
       return
