@@ -47,6 +47,14 @@ func NewApp(docker DockerAPI, dataDir, uiDir string, opts ...AppOption) *App {
 func (a *App) registerRoutes() {
 	// 管理员系统信息接口。
 	a.mux.HandleFunc("GET /api/system/info", requireAdmin(a.handleSystemInfo))
+	// 容器管理 REST 接口（全部要求管理员身份）。
+	a.mux.HandleFunc("GET /api/containers", requireAdmin(a.handleListContainers))
+	a.mux.HandleFunc("POST /api/containers", requireAdmin(a.handleCreateContainer))
+	a.mux.HandleFunc("GET /api/containers/{id}", requireAdmin(a.handleInspectContainer))
+	// start/stop/restart 共用动作路由，非法动作由处理函数返回 404。
+	a.mux.HandleFunc("POST /api/containers/{id}/{action}", requireAdmin(a.handleContainerAction))
+	a.mux.HandleFunc("DELETE /api/containers/{id}", requireAdmin(a.handleRemoveContainer))
+	a.mux.HandleFunc("GET /api/containers/{id}/stats", requireAdmin(a.handleContainerStats))
 	// /api 下未匹配的路径统一返回 JSON 404，不能回退到 SPA HTML。
 	a.mux.HandleFunc("/api/", a.handleAPINotFound)
 	a.mux.HandleFunc("/api", a.handleAPINotFound)
