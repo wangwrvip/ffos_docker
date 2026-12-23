@@ -69,7 +69,7 @@ Expected: FAIL（`unknown field "permissions"` 或 `PermissionDocker` 未定义�
 
 `manifest.go`：为 `Manifest` 增加 `Permissions []string`；在 `ValidateManifest` 允许 `SchemaVersion` 为 1 或 2；v1 且 `len(Permissions)>0` 返回 `ErrInvalid`；v2 校验每个权限属于 `{"docker"}`、无重复、且 `m.Service != nil`；空切片按未声明处理。`ParseManifest` 的 `DisallowUnknownFields` 保持。
 
-同步 `manifest.schema.json`：`schemaVersion` 的 `const` 改为 `enum: [1, 2]`；`properties` 增加 `permissions`（array、uniqueItems、items enum `["docker"]`）；用 `allOf`/`if-then` 表达 v1 禁止 `permissions`、含 `permissions` 时必须有 `service`；更新 `description`。
+同步 `manifest.schema.json`：`schemaVersion` 的 `const` 改为 `enum: [1, 2]`；`properties` 增加 `permissions`（array、uniqueItems、items enum `["docker"]`）；用 `allOf`/`if-then` 表达 v1 禁止**非空** `permissions`（空数组视同未声明）、`permissions` **非空**时必须有 `service`；更新 `description`。
 
 同步 `../ffos/docs/app-dev/guide.md`（manifest 字段表新增 `permissions` 行与示例）与 `../ffos/docs/app-dev/independent-project.md`（validate/pack 规则提到 v2 与 permissions）。
 
@@ -239,8 +239,8 @@ Expected: PASS。再跑受影响包回归：`go test ./internal/apps ./internal/
 ### Task 5: ffos_docker 后端基础（module/manifest/鉴权/Docker 客户端/系统信息）
 
 **Files:**
-- Modify: `go.mod`、`manifest.json`、`Makefile`
-- Rewrite: `server/main.go`、`server/main_test.go`（替换模板示例）
+- Modify: `go.mod`、`manifest.json`
+- Rewrite: `server/main.go`、`server/main_test.go`（替换模板示例；`Makefile` 由 Task 11 统一重写）
 - Create: `server/app.go`、`server/auth.go`、`server/respond.go`、`server/dockerclient.go`、`server/system.go`、`server/app_test.go`、`server/dockerclient_test.go`
 
 **Interfaces:**
