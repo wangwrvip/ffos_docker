@@ -19,6 +19,9 @@ type App struct {
 	execs ExecAPI
 	// execRegistry 是带 TTL 的 exec 会话内存表，用于校验附加会话的归属与有效期。
 	execRegistry *ExecRegistry
+	// compose 是 Compose CLI 执行器抽象；生产默认 NewComposeCLI，
+	// 测试可通过 WithComposeRunner 注入假实现。
+	compose ComposeRunner
 	// dataDir 是应用数据目录（FFOS_APP_DATA_DIR）。
 	dataDir string
 	// uiDir 是前端构建产物目录（通常为相对路径 "ui"）。
@@ -37,6 +40,7 @@ func NewApp(docker DockerAPI, dataDir, uiDir string, opts ...AppOption) *App {
 	app := &App{
 		docker:       docker,
 		execRegistry: newExecRegistry(time.Hour, time.Now),
+		compose:      NewComposeCLI(),
 		dataDir:      dataDir,
 		uiDir:        filepath.Clean(uiDir),
 		mux:          http.NewServeMux(),
@@ -80,6 +84,13 @@ func (a *App) registerRoutes() {
 	a.mux.HandleFunc("GET /api/networks", requireAdmin(a.handleListNetworks))
 	a.mux.HandleFunc("POST /api/networks", requireAdmin(a.handleCreateNetwork))
 	a.mux.HandleFunc("DELETE /api/networks/{id}", requireAdmin(a.handleDeleteNetwork))
+	// Compose 项目管理接口（列表、保存、动作、日志流、删除），全部要求管理员身份。
+	a.mux.HandleFunc("GET /api/compose", requireAdmin(a.handleListComposeProjects))
+	a.mux.HandleFunc("POST /api/compose", requireAdmin(a.handleSaveComposeProject))
+	// 动作与日志路径均由 handler 校验名称与 action 白名单。
+	a.mux.HandleFunc("POST /api/compose/{name}/{action}", requireAdmin(a.handleComposeAction))
+	a.mux.HandleFunc("GET /api/compose/{name}/logs", requireAdmin(a.handleComposeLogsWS))
+	a.mux.HandleFunc("DELETE /api/compose/{name}", requireAdmin(a.handleDeleteComposeProject))
 	// /api 下未匹配的路径统一返回 JSON 404，不能回退到 SPA HTML。
 	a.mux.HandleFunc("/api/", a.handleAPINotFound)
 	a.mux.HandleFunc("/api", a.handleAPINotFound)
