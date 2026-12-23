@@ -131,15 +131,12 @@ type wsImageErrorMessage struct {
 // validImageRef 校验镜像引用（也用于某些接口的镜像 id 参数）：
 //   - 非空且长度不超过 512 字节；
 //   - 满足 imageRe 字符白名单（首字符为字母或数字，其余允许字母、数字和 ._/:@-）；
-//   - 按任务契约只允许小写字母（Docker 仓库名本身也必须小写，避免大小写绕过引用校验）。
+//   - 设计规范明确允许大小写字母（例如 Docker 标签 nginx:Latest 合法），因此不额外限制大小写。
 func validImageRef(ref string) bool {
 	if ref == "" || len(ref) > maxImageRefLength {
 		return false
 	}
-	if !imageRe.MatchString(ref) {
-		return false
-	}
-	return !strings.ContainsAny(ref, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	return imageRe.MatchString(ref)
 }
 
 // splitImageRef 把镜像引用拆成 Docker 拉取接口使用的 (fromImage, tag)：
@@ -175,8 +172,8 @@ func boolParam(v bool) string {
 }
 
 // escapeImagePathSegment 对镜像 id/引用做 Docker 路径段转义。
-// url.PathEscape 不会转义 ":"，而契约要求 ":" 编码为 "%3A"（如 nginx:latest →
-// nginx%3Alatest）；因此在 PathEscape 结果上显式替换，同时保留 "/" 以支持仓库路径。
+// 先使用 url.PathEscape 转义整段（"/" 也会编码为 "%2F"），但 PathEscape 不会转义 ":"，
+// 而任务契约要求 ":" 编码为 "%3A"（如 nginx:latest → nginx%3Alatest），因此再显式替换。
 func escapeImagePathSegment(id string) string {
 	return strings.ReplaceAll(url.PathEscape(id), ":", "%3A")
 }

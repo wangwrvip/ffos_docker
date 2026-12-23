@@ -244,6 +244,30 @@ func TestImagePullWSUsesDockerCreateAndStreamsProgress(t *testing.T) {
 		}
 	})
 
+	t.Run("大写标签", func(t *testing.T) {
+		var (
+			mu   sync.Mutex
+			path string
+		)
+		srv := newPullServer(t, func(ctx context.Context, method, gotPath string, body any) (*http.Response, error) {
+			mu.Lock()
+			path = gotPath
+			mu.Unlock()
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})
+		conn := dialAdminWS(t, srv.URL, "/api/images/pull?image="+url.QueryEscape("nginx:Latest"))
+		frames := readImageFrames(t, conn, 2*time.Second)
+		if len(frames) != 1 || frames[0].Type != "done" {
+			t.Fatalf("frames = %+v, want single done", frames)
+		}
+		mu.Lock()
+		gotPath := path
+		mu.Unlock()
+		if gotPath != "/images/create?fromImage=nginx&tag=Latest" {
+			t.Fatalf("stream path = %q, want /images/create?fromImage=nginx&tag=Latest", gotPath)
+		}
+	})
+
 	t.Run("digest引用不带tag", func(t *testing.T) {
 		var (
 			mu   sync.Mutex
@@ -314,7 +338,6 @@ func TestImagePullWSInvalidRef(t *testing.T) {
 		{name: "缺少image参数", target: "/api/images/pull"},
 		{name: "image为空", target: "/api/images/pull?image="},
 		{name: "含空格", target: "/api/images/pull?image=" + url.QueryEscape("nginx latest")},
-		{name: "含大写", target: "/api/images/pull?image=" + url.QueryEscape("Nginx:latest")},
 		{name: "含非法字符", target: "/api/images/pull?image=" + url.QueryEscape("nginx$latest")},
 		{name: "以连字符开头", target: "/api/images/pull?image=" + url.QueryEscape("-nginx")},
 		{name: "超过512字节", target: "/api/images/pull?image=" + strings.Repeat("a", 513)},
@@ -362,6 +385,11 @@ func TestImageRemoveAndPrune(t *testing.T) {
 				body:     `{"id":"sha256:abc"}`,
 				wantPath: "/images/sha256%3Aabc?force=0",
 			},
+			{
+				name:     "删除带大写标签的仓库引用",
+				body:     `{"id":"myrepo/nginx:Latest","force":true}`,
+				wantPath: "/images/myrepo%2Fnginx%3ALatest?force=1",
+			},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -394,7 +422,6 @@ func TestImageRemoveAndPrune(t *testing.T) {
 		}{
 			{name: "id为空", body: `{"id":""}`},
 			{name: "id含空格", body: `{"id":"bad image"}`},
-			{name: "id含大写", body: `{"id":"Nginx:latest"}`},
 			{name: "id含非法字符", body: `{"id":"nginx;rm"}`},
 			{name: "id超过512字节", body: `{"id":"` + strings.Repeat("a", 513) + `"}`},
 			{name: "未知字段", body: `{"id":"nginx","unknown":true}`},
