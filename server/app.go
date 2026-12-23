@@ -71,6 +71,15 @@ func (a *App) registerRoutes() {
 	a.mux.HandleFunc("GET /api/containers/{id}/logs", requireAdmin(a.handleContainerLogsWS))
 	a.mux.HandleFunc("POST /api/containers/{id}/exec", requireAdmin(a.handleExecCreate))
 	a.mux.HandleFunc("GET /api/exec/{execId}", requireAdmin(a.handleExecWS))
+	// 镜像列表、拉取（WebSocket）、删除与清理接口，全部要求管理员身份。
+	a.mux.HandleFunc("GET /api/images", requireAdmin(a.handleListImages))
+	a.mux.HandleFunc("GET /api/images/pull", requireAdmin(a.handleImagePullWS))
+	a.mux.HandleFunc("POST /api/images/remove", requireAdmin(a.handleRemoveImage))
+	a.mux.HandleFunc("POST /api/images/prune", requireAdmin(a.handlePruneImages))
+	// 网络列表、创建与删除接口，全部要求管理员身份。
+	a.mux.HandleFunc("GET /api/networks", requireAdmin(a.handleListNetworks))
+	a.mux.HandleFunc("POST /api/networks", requireAdmin(a.handleCreateNetwork))
+	a.mux.HandleFunc("DELETE /api/networks/{id}", requireAdmin(a.handleDeleteNetwork))
 	// /api 下未匹配的路径统一返回 JSON 404，不能回退到 SPA HTML。
 	a.mux.HandleFunc("/api/", a.handleAPINotFound)
 	a.mux.HandleFunc("/api", a.handleAPINotFound)
