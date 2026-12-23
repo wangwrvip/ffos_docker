@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -438,12 +437,6 @@ func (a *App) handleDeleteComposeProject(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, result)
 }
 
-// trimComposeLogLine 去掉一行末尾的换行符与其前的回车符（兼容 CRLF）。
-func trimComposeLogLine(line string) string {
-	line = strings.TrimSuffix(line, "\n")
-	return strings.TrimSuffix(line, "\r")
-}
-
 // handleComposeLogsWS 处理 WS GET /api/compose/{name}/logs?follow=1&tail=200：
 // 升级前校验项目名、查询参数、managed 与 CLI 可用（失败返回 JSON 错误，不升级）；
 // 升级后以合并输出方式运行 `docker compose ... logs --tail N [--follow] --no-color`，
@@ -556,21 +549,31 @@ func (a *App) handleComposeLogsWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// 合并流无法区分 stdout/stderr，统一标记为 stdout；按行推送。
-	reader := bufio.NewReader(stream)
+	// 合并流无法区分 stdout/stderr，统一标记为 stdout。
+	// 复用容器日志的 lineSplitter：分块读取 + 按行切分 + 单行超过 maxLogLineBytes 截断，
+	// 避免无换行的大段输出在内存中无限累积或发出超大 JSON 帧。
+	splitter := newLineSplitter(func(_ string, text string) error {
+		return writer.writeJSON(wsLogLineMessage{
+			Type:   "log",
+			Stream: "stdout",
+			Text:   text,
+		})
+	})
+	buf := make([]byte, streamReadBufferSize)
 	for {
-		line, readErr := reader.ReadString('\n')
-		if len(line) > 0 {
-			if writeErr := writer.writeJSON(wsLogLineMessage{
-				Type:   "log",
-				Stream: "stdout",
-				Text:   trimComposeLogLine(line),
-			}); writeErr != nil {
+		n, readErr := stream.Read(buf)
+		if n > 0 {
+			// Feed 会按固定 stream="stdout" 缓冲未完成行；超长行截断后立即回调 emit。
+			if feedErr := splitter.Feed("stdout", buf[:n]); feedErr != nil {
 				return
 			}
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
+				// 流结束时输出各流尚未以换行结尾的残留行，再发送 end 帧。
+				if flushErr := splitter.Flush(); flushErr != nil {
+					return
+				}
 				if ctx.Err() == nil {
 					_ = writer.writeJSON(wsLogEndMessage{Type: "end"})
 				}

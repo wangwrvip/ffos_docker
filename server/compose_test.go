@@ -525,6 +525,34 @@ func (r *composeFailingReadCloser) Read(p []byte) (int, error) {
 // Close 实现 io.Closer。
 func (r *composeFailingReadCloser) Close() error { return nil }
 
+// composeChunkedReadCloser 把固定内容按指定大小分多次 Read 返回，用于验证分块读取。
+type composeChunkedReadCloser struct {
+	// data 是剩余待返回的字节。
+	data []byte
+	// chunkSize 是每次 Read 最多返回的字节数。
+	chunkSize int
+}
+
+// Read 每次最多返回 chunkSize 字节，数据耗尽后返回 io.EOF。
+func (r *composeChunkedReadCloser) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := r.chunkSize
+	if n <= 0 || n > len(p) {
+		n = len(p)
+	}
+	if n > len(r.data) {
+		n = len(r.data)
+	}
+	copy(p[:n], r.data[:n])
+	r.data = r.data[n:]
+	return n, nil
+}
+
+// Close 实现 io.Closer。
+func (r *composeChunkedReadCloser) Close() error { return nil }
+
 // TestComposeLogsWS 验证 WS GET /api/compose/{name}/logs：
 //   - managed 项目升级后调用 StreamLogs 并传固定参数；
 //   - 合并输出逐行推 log 帧（stream=stdout），结束时推 end 并关闭 reader；
@@ -605,6 +633,84 @@ func TestComposeLogsWS(t *testing.T) {
 		wantArgs := []string{"-p", composeTestProjectName, "-f", file, "logs", "--tail", "50", "--no-color"}
 		if !reflect.DeepEqual(streams[0].args, wantArgs) {
 			t.Fatalf("StreamLogs args = %v, want %v", streams[0].args, wantArgs)
+		}
+	})
+
+	t.Run("overlong line without newline is truncated to maxLogLineBytes", func(t *testing.T) {
+		// 超过单行上限且全程没有换行；分块返回以模拟管道逐段到达。
+		longLine := strings.Repeat("a", maxLogLineBytes*2+123)
+		stream := &composeChunkedReadCloser{data: []byte(longLine), chunkSize: 4096}
+		runner := &fakeComposeRunner{
+			streamFunc: func(ctx context.Context, projectDir string, args []string) (io.ReadCloser, error) {
+				return stream, nil
+			},
+		}
+		app := NewApp(&fakeDockerAPI{}, dataDir, "", WithComposeRunner(runner))
+		srv := httptest.NewServer(app.Handler())
+		defer srv.Close()
+
+		conn := dialAdminWS(t, srv.URL, "/api/compose/"+composeTestProjectName+"/logs?follow=1&tail=10")
+		logs := readLogFrames(t, conn, 2*time.Second)
+		if len(logs) != 1 {
+			t.Fatalf("log count = %d, want 1 truncated line", len(logs))
+		}
+		if len(logs[0].Text) != maxLogLineBytes {
+			t.Fatalf("truncated line length = %d, want %d", len(logs[0].Text), maxLogLineBytes)
+		}
+		if logs[0].Stream != "stdout" || logs[0].Text != strings.Repeat("a", maxLogLineBytes) {
+			t.Fatalf("truncated line stream/content mismatch: stream=%q len=%d", logs[0].Stream, len(logs[0].Text))
+		}
+	})
+
+	t.Run("overlong line discards remainder until newline", func(t *testing.T) {
+		// 超长行之后应有换行，再跟一条正常行；截断后剩余部分必须被丢弃直到换行。
+		content := strings.Repeat("b", maxLogLineBytes+100) + "\nafter\n"
+		stream := &composeChunkedReadCloser{data: []byte(content), chunkSize: 1024}
+		runner := &fakeComposeRunner{
+			streamFunc: func(ctx context.Context, projectDir string, args []string) (io.ReadCloser, error) {
+				return stream, nil
+			},
+		}
+		app := NewApp(&fakeDockerAPI{}, dataDir, "", WithComposeRunner(runner))
+		srv := httptest.NewServer(app.Handler())
+		defer srv.Close()
+
+		conn := dialAdminWS(t, srv.URL, "/api/compose/"+composeTestProjectName+"/logs?follow=1&tail=10")
+		logs := readLogFrames(t, conn, 2*time.Second)
+		if len(logs) != 2 {
+			t.Fatalf("log count = %d, want truncated line + after", len(logs))
+		}
+		if len(logs[0].Text) != maxLogLineBytes {
+			t.Fatalf("truncated line length = %d, want %d", len(logs[0].Text), maxLogLineBytes)
+		}
+		if logs[1].Text != "after" {
+			t.Fatalf("line after overlong = %q, want after", logs[1].Text)
+		}
+	})
+
+	t.Run("multi-chunk stream and EOF flush partial line", func(t *testing.T) {
+		// 按 3 字节分块，覆盖跨块的行与文件末尾无换行的残留行。
+		content := "first\nsecond part\nfinal-no-newline"
+		stream := &composeChunkedReadCloser{data: []byte(content), chunkSize: 3}
+		runner := &fakeComposeRunner{
+			streamFunc: func(ctx context.Context, projectDir string, args []string) (io.ReadCloser, error) {
+				return stream, nil
+			},
+		}
+		app := NewApp(&fakeDockerAPI{}, dataDir, "", WithComposeRunner(runner))
+		srv := httptest.NewServer(app.Handler())
+		defer srv.Close()
+
+		conn := dialAdminWS(t, srv.URL, "/api/compose/"+composeTestProjectName+"/logs?follow=1&tail=10")
+		logs := readLogFrames(t, conn, 2*time.Second)
+		if len(logs) != 3 {
+			t.Fatalf("log count = %d, want 3 (%+v)", len(logs), logs)
+		}
+		wantTexts := []string{"first", "second part", "final-no-newline"}
+		for i, want := range wantTexts {
+			if logs[i].Type != "log" || logs[i].Stream != "stdout" || logs[i].Text != want {
+				t.Fatalf("logs[%d] = %+v, want stdout %q", i, logs[i], want)
+			}
 		}
 	})
 
