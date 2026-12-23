@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // App 是应用后端核心对象，持有 Docker 客户端、数据目录、前端静态目录与路由表。
@@ -13,6 +14,11 @@ import (
 type App struct {
 	// docker 是 Docker Engine API 抽象，测试时可注入假实现。
 	docker DockerAPI
+	// execs 是 exec 终端 API 抽象；默认由 docker 实现（DockerClient），
+	// 测试可通过 WithExecAPI 注入假实现。
+	execs ExecAPI
+	// execRegistry 是带 TTL 的 exec 会话内存表，用于校验附加会话的归属与有效期。
+	execRegistry *ExecRegistry
 	// dataDir 是应用数据目录（FFOS_APP_DATA_DIR）。
 	dataDir string
 	// uiDir 是前端构建产物目录（通常为相对路径 "ui"）。
@@ -29,10 +35,16 @@ type AppOption func(*App)
 // opts 为可选扩展选项。
 func NewApp(docker DockerAPI, dataDir, uiDir string, opts ...AppOption) *App {
 	app := &App{
-		docker:  docker,
-		dataDir: dataDir,
-		uiDir:   filepath.Clean(uiDir),
-		mux:     http.NewServeMux(),
+		docker:       docker,
+		execRegistry: newExecRegistry(time.Hour, time.Now),
+		dataDir:      dataDir,
+		uiDir:        filepath.Clean(uiDir),
+		mux:          http.NewServeMux(),
+	}
+	// 生产环境 DockerClient 同时实现 ExecAPI，默认直接复用；
+	// 假 DockerAPI 未实现 ExecAPI 时保持 nil，由 HTTP 处理函数返回 EXEC_UNAVAILABLE。
+	if execAPI, ok := docker.(ExecAPI); ok {
+		app.execs = execAPI
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -55,6 +67,10 @@ func (a *App) registerRoutes() {
 	a.mux.HandleFunc("POST /api/containers/{id}/{action}", requireAdmin(a.handleContainerAction))
 	a.mux.HandleFunc("DELETE /api/containers/{id}", requireAdmin(a.handleRemoveContainer))
 	a.mux.HandleFunc("GET /api/containers/{id}/stats", requireAdmin(a.handleContainerStats))
+	// 容器日志流 WebSocket 与管理终端（exec）接口，全部要求管理员身份。
+	a.mux.HandleFunc("GET /api/containers/{id}/logs", requireAdmin(a.handleContainerLogsWS))
+	a.mux.HandleFunc("POST /api/containers/{id}/exec", requireAdmin(a.handleExecCreate))
+	a.mux.HandleFunc("GET /api/exec/{execId}", requireAdmin(a.handleExecWS))
 	// /api 下未匹配的路径统一返回 JSON 404，不能回退到 SPA HTML。
 	a.mux.HandleFunc("/api/", a.handleAPINotFound)
 	a.mux.HandleFunc("/api", a.handleAPINotFound)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,6 +10,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -258,6 +261,82 @@ func (c *DockerClient) do(ctx context.Context, hc *http.Client, method, path str
 		return nil, httpErr
 	}
 	return resp, nil
+}
+
+// ExecAttach 通过原始连接（Unix socket 或测试 TCP 地址）向 Docker 发送
+// POST /v{version}/exec/{execID}/start，携带 Upgrade: tcp 头升级为双向流。
+// 响应必须为 101 Switching Protocols；非 2xx/非 101 会关闭连接并返回 *DockerHTTPError。
+// 返回的 ExecStream 可同时读取容器输出与写入终端输入。
+func (c *DockerClient) ExecAttach(ctx context.Context, execID string, tty bool) (*ExecStream, error) {
+	// 先完成 API 版本协商，再建立 exec 原始连接。
+	version, err := c.ensureAPIVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := c.dialRaw(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	payload, err := json.Marshal(struct {
+		Detach bool `json:"Detach"`
+		Tty    bool `json:"Tty"`
+	}{Detach: false, Tty: tty})
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("encode exec start body: %w", err)
+	}
+
+	// 手动构造 HTTP/1.1 升级请求，确保与 Docker daemon 的连接保持原始字节流。
+	var request bytes.Buffer
+	fmt.Fprintf(&request, "POST /v%s/exec/%s/start HTTP/1.1\r\n", version, execID)
+	request.WriteString("Host: docker\r\n")
+	request.WriteString("Content-Type: application/json\r\n")
+	fmt.Fprintf(&request, "Content-Length: %d\r\n", len(payload))
+	request.WriteString("Connection: Upgrade\r\n")
+	request.WriteString("Upgrade: tcp\r\n\r\n")
+	request.Write(payload)
+
+	if _, err := conn.Write(request.Bytes()); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodPost})
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		httpErr := dockerHTTPErrorFromResponse(resp)
+		_ = conn.Close()
+		return nil, httpErr
+	}
+	// 101 响应后缓冲读取器可能已读入紧跟其后的流数据，必须一并交给 ExecStream。
+	return newExecStream(conn, br, tty), nil
+}
+
+// ExecResize 调整 exec 终端大小：POST /exec/{execID}/resize?h=<rows>&w=<cols>。
+// Docker 返回空响应体，忽略其内容。
+func (c *DockerClient) ExecResize(ctx context.Context, execID string, rows, cols int) error {
+	path := "/exec/" + execID + "/resize?h=" + strconv.Itoa(rows) + "&w=" + strconv.Itoa(cols)
+	return c.Post(ctx, path, nil, nil)
+}
+
+// dialRaw 为 exec 附加建立原始连接：
+//   - 配置了 Unix socket 时拨号 unix socket；
+//   - 测试 baseURL（http://host:port）时按 URL 的 Host 拨号 TCP。
+func (c *DockerClient) dialRaw(ctx context.Context) (net.Conn, error) {
+	var dialer net.Dialer
+	if c.socketPath != "" {
+		return dialer.DialContext(ctx, "unix", c.socketPath)
+	}
+	u, err := url.Parse(c.baseURL)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("invalid docker base url %q", c.baseURL)
+	}
+	return dialer.DialContext(ctx, "tcp", u.Host)
 }
 
 // dockerHTTPErrorFromResponse 读取并关闭响应体，构造 *DockerHTTPError。
