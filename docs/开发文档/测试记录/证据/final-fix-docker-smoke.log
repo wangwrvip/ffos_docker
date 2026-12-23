@@ -1,0 +1,47 @@
+=== 2026-12-23 本机 Docker / WebSocket 冒烟记录 ===
+网关: ffos-app dev --listen 127.0.0.1:18091 --no-browser
+API 前缀: http://127.0.0.1:18091/apps/com.ffos.docker
+socket 权限: /home/wangwenrong/work/wangwrtest/ffos_docker/.ffos-dev/run/app.sock -> srw------- (0600)
+
+--- Compose: POST /api/compose -> 200 ---
+{"composeFile":"docker-compose.yml","name":"smoke_comp_124634"}
+--- Compose: POST /api/compose/smoke_comp_124634/up -> 200 ---
+{"exitCode":0,"stdout":"","stderr":" Network smoke_comp_124634_default  Creating\n ... Container smoke_comp_124634-web-1  Started\n"}
+--- Compose: GET /api/compose (managed/running) ---
+{"name":"smoke_comp_124634","managed":true,"composeFile":"docker-compose.yml","containers":[{"name":"smoke_comp_124634-web-1","state":"running","service":"web"}],"runningCount":1}
+--- Compose: WS /api/compose/smoke_comp_124634/logs?follow=0&tail=50 ---
+COMPOSE LOG #1 [stdout]: web-1  | /docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+COMPOSE LOG #2 [stdout]: web-1  | /docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/
+COMPOSE LOG #3 [stdout]: web-1  | /docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
+COMPOSE LOG #4 [stdout]: web-1  | 10-listen-on-ipv6-by-default.sh: info: Getting the checksum of /etc/nginx/conf.d/default.conf
+COMPOSE LOG #5 [stdout]: web-1  | 10-listen-on-ipv6-by-default.sh: info: Enabled listen on IPv6 in /etc/nginx/conf.d/default.conf
+COMPOSE LOGS end: totalLines=31
+--- Compose: POST down -> 200 / DELETE ?files=1 -> 200 ---
+{"exitCode":0,...Removed}; post-cleanup containers=0 networks=0 compose_dir=absent listed=[]
+
+--- Images: WS /api/images/pull?image=hello-world ---
+PULL progress #1: Pulling from library/hello-world
+PULL progress #2: Pulling fs layer
+PULL progress #3: Download complete
+PULL done: image=hello-world progressFrames=7
+GET /api/images -> hello-world:latest id sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1
+POST /api/images/remove {"id":"hello-world:latest"} -> HTTP 204; hello-world present: False
+images/prune live skipped: pre-existing dangling user images = 29 (avoid deleting user images)
+
+--- Networks: before fix ---
+POST /api/networks -> HTTP 404 {"error":{"code":"NOT_FOUND","message":"page not found"}} (Docker POST /networks 404)
+--- Networks: after fix to POST /networks/create ---
+POST /api/networks {"name":"smoke_net_124822","driver":"bridge"} -> HTTP 201 {"id":"a973a2cf8b84e40ef9868e5e9f8b5cde3548e0b9336a5d3af8ed8ddf8ac5afab"}
+docker network ls -> a973a2cf8b84 smoke_net_124822 bridge
+DELETE /api/networks/<id> -> HTTP 204; docker/list count=0
+
+--- Container logs: WS /api/containers/<id>/logs?follow=0&tail=50 ---
+CONTAINER LOG #1 [stdout]: ws_log_smoke_ok
+CONTAINER LOGS end: totalLines=1
+--- Exec WS: resize 80x24 + input "echo smoke_exec_ok; stty size" + exit ---
+EXEC created id=5d34763257651121a2ee671f97a68a64248bf1b7534fa2283c7eec3daf682c5f
+EXEC output="/ # \x1b[6n\r/ # \x1b[Jecho smoke_exec_ok; stty size\r\nsmoke_exec_ok\r\n24 80\r\n" marker=true resize=true
+EXEC exit frame: code=0
+--- Cleanup ---
+docker ps -a --filter name=smoke_ -> empty; docker network ls --filter name=smoke -> empty; docker images --filter reference=hello-world -> empty
+.ffos-dev removed; ffos-app dev child / geckodriver / harness server stopped; pre-existing containers untouched

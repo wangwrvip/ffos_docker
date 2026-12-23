@@ -15,7 +15,7 @@
 
 | 编号 | 标题 | 状态 | 模块 | 验收标准 | 文档 |
 | --- | --- | --- | --- | --- | --- |
-| REQ-001 | ffos Docker 管理应用 | 进行中 | docker | 管理员可在 ffos 管理本机 Docker 容器/镜像/Compose/网络/设置；仅管理员可访问（AC-1..AC-8） | [REQ-001-ffos-docker-manager.md](REQ-001-ffos-docker-manager.md) |
+| REQ-001 | ffos Docker 管理应用 | 已完成 | docker | 管理员可在 ffos 管理本机 Docker 容器/镜像/Compose/网络/设置；仅管理员可访问（AC-1..AC-8） | [REQ-001-ffos-docker-manager.md](REQ-001-ffos-docker-manager.md) |
 
 新增需求时复制 `_模板_需求卡.md`，填写后在总表补一行。
 
@@ -24,3 +24,4 @@
 | 日期 | 编号 | 变更内容 | 原因 |
 | --- | --- | --- | --- |
 | 2026-12-23 | REQ-001 | 新建需求卡：ffos Docker 管理应用 | 用户提出为 ffos 做 Docker 管理工具 |
+| 2026-12-23 | REQ-001 | 最终整分支审查修复与验证完成（自动化、本机 Docker/WS 冒烟、沙箱浏览器确认弹窗）；状态更新为已完成 | TASK-001 收口 |

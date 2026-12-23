@@ -1,0 +1,9 @@
+SANDBOX_ATTR: allow-scripts allow-same-origin allow-forms allow-downloads
+NATIVE_CONFIRM_RESULT: False
+DIALOG_OPEN: {"title": "删除网络", "message": "确认删除网络「smoke_ui_net_125117」？", "ariaModal": "true", "buttons": ["取消", "删除"], "activeText": "删除", "activeTag": "BUTTON", "hasOverlay": true, "overlayClass": "modal-overlay"}
+SCREENSHOT:/tmp/confirm-dialog.png
+CANCEL_OK
+ESCAPE_OK
+OVERLAY_OK
+CONFIRM_DELETE_OK
+BROWSER_SANDBOX_CONFIRM_TEST: PASS

@@ -1,0 +1,16 @@
+=== FFOS FINAL VERIFICATION 2026-12-23T12:55:22+08:00 ===
+--- gofmt -l internal/apps internal/httpapi internal/dockerdaemon ---
+[gofmt exit=0]
+--- go test packages ---
+ok  	ffos/internal/apps	0.429s
+ok  	ffos/internal/httpapi	3.292s
+ok  	ffos/internal/dockerdaemon	0.066s
+[test exit=0]
+--- go test -race dockerdaemon ---
+ok  	ffos/internal/dockerdaemon	1.060s
+[race exit=0]
+--- go vet ./... ---
+[vet exit=0]
+--- doc_lint ---
+汇总：0 error，0 warning，0 条被基线抑制
+[doc_lint exit=0]

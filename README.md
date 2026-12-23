@@ -11,7 +11,8 @@
 - **Compose 项目**：创建/保存 compose 文件、列表、up/down/stop/start/restart/build、日志流、删除；仅 ffos 数据目录下托管的项目可执行动作。
 - **网络**：列表、创建、删除。
 - **系统信息与设置**：展示 Docker 版本、API 版本、存储驱动、data-root、镜像源；设置页通过 ffos 平台 API 读写 `daemon.json` 白名单字段（`registry-mirrors`、`proxies`、`data-root`、`live-restore`）。
-- **权限**：应用后端所有接口仅管理员可用（`X-Ffos-Role=admin`，由 ffos 网关注入，不信任客户端自带头）。
+- **权限**：应用后端所有接口仅管理员可用（`X-Ffos-Role=admin`，由 ffos 网关注入，不信任客户端自带头）；监听 Unix socket 时以 `0600` 权限创建，仅属主（ffos 网关）可连接。
+- **交互**：确认类操作（删除容器/镜像/项目/网络、清理镜像、保存并重启 Docker）使用应用内自定义确认弹窗，适配 ffos iframe sandbox 禁用原生 `confirm` 的限制。
 
 ## 前置条件
 
@@ -24,9 +25,11 @@
 
 ## 构建、测试与打包
 
+前端依赖与脚本定义在 `frontend/package.json`，版本锁定在 `frontend/package-lock.json`。
+
 ```bash
 make web-install   # 安装前端依赖（npm ci）
-make web-test      # 前端类型检查（vue-tsc --noEmit）
+make web-test      # 前端类型检查（vue-tsc --noEmit）与确认弹窗逻辑测试
 make web-build     # 构建前端资源到 ui/
 make build         # 构建 Go 后端到 bin/server
 make test          # 运行后端 Go 测试
@@ -34,7 +37,7 @@ make pack          # 构建前后端并生成 dist/com.ffos.docker.opkg
 make clean         # 清理 bin、dist、ui 与 frontend/node_modules
 ```
 
-`make pack` 调用的 `scripts/pack-app.sh` 以包根形式打入 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等运行所需文件，并排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、本机凭据 `fnos.host` 以及本地流程目录 `.doc-kit`、`.superpowers`；若 `bin/server` 仍是未构建的占位脚本会拒绝打包。
+`make pack` 调用的 `scripts/pack-app.sh` 以包根形式打入 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等运行所需文件，并排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、本机凭据 `fnos.host` 以及本地开发/流程目录 `.claude`、`.doc-kit`、`.superpowers`；若 `bin/server` 仍是未构建的占位脚本会拒绝打包。
 
 ## 本地开发与冒烟
 

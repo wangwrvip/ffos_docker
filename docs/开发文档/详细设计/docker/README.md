@@ -16,7 +16,7 @@
 负责：
 
 - 应用清单（`com.ffos.docker`，`schemaVersion: 2`，`permissions: ["docker"]`）、打包与本地调试。
-- 打包：`make pack` 依赖前端构建产物 `ui/` 与 Go 后端 `bin/server`，生成 `dist/com.ffos.docker.opkg`；包根包含 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等，排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、`fnos.host`、`.doc-kit`、`.superpowers`。
+- 打包：`make pack` 依赖前端构建产物 `ui/` 与 Go 后端 `bin/server`，生成 `dist/com.ffos.docker.opkg`；包根包含 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等，排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、`fnos.host`、`.claude`、`.doc-kit`、`.superpowers`。
 - 容器：列表、详情、创建、启动、停止、重启、删除、日志流、exec 终端、一次性资源统计。
 - 镜像：列表、拉取（进度流）、删除、清理。
 - Compose 项目：创建/保存 compose 文件、列表、up/down/stop/start/restart/build、日志流、删除。
@@ -126,7 +126,7 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 - 写入：读取现有 `/etc/docker/daemon.json`（缺失按 `{}` 视为空配置，GET 返回归一化默认值 `registryMirrors: []`、`proxies` 三键空串、`dataRoot: ""`、`liveRestore: false`，状态码 200），只改白名单对应键（`registry-mirrors`、`proxies`、`data-root`、`live-restore`），保留其它未知键；临时文件 + `fsync` + `chmod 0644` + 原子重命名；保留 `.bak` 备份。
 - 字段语义：PATCH 中未出现的键保持不变；出现的键整体替换该键——`registryMirrors: []` 删除 `registry-mirrors` 键；`proxies` 整体替换（仅写入非空键，三项皆空则删除 `proxies` 键）；`dataRoot` 必须非空；`liveRestore` 显式写入 `true`/`false`。写入前与现有配置做语义比较：无实际变化时不写文件、不重启 `docker`，直接返回 200，且不记录修改审计。
 - 错误分界：daemon.json 不可读或不是合法 JSON → `500 DOCKER_SETTINGS_READ_FAILED`（PATCH 不触碰文件）；写入失败 → `500 DOCKER_SETTINGS_APPLY_FAILED`。
-- 重启：有实际变化时执行 `systemctl restart docker`；失败时恢复原文件并返回 `500 DOCKER_RESTART_FAILED`。`status.active` 取 `systemctl is-active docker` 输出等于 `active`；`docker.service` 不存在或查询失败时为 `false`（但该查询失败不使 GET/PATCH 报错）。
+- 重启：有实际变化时执行 `systemctl restart docker`；失败时先恢复原文件，随后以同一 runner/context 尽力执行 `systemctl start docker` 恢复服务：恢复成功返回 `500 DOCKER_RESTART_FAILED`，错误信息注明旧配置已恢复且 Docker 已启动；恢复/启动失败则错误信息同时包含重启错误与启动错误（仍为 `500 DOCKER_RESTART_FAILED`，因为请求的变更未生效）。`Store.Patch` 以互斥锁串行化读-改-写、`.bak` 与重启流程，避免并发 PATCH 丢失更新。`status.active` 取 `systemctl is-active docker` 输出等于 `active`；`docker.service` 不存在或查询失败时为 `false`（但该查询失败不使 GET/PATCH 报错）。
 - PATCH 成功响应体与 GET 相同（`{settings, status}`，200）。
 - 审计：`action="docker.settings.update"`，`target="docker"`，`detail` 只记录被修改的键名列表（不记录代理 URL 中的凭据）。
 - 错误码汇总：`400 DOCKER_SETTINGS_INVALID`、`500 DOCKER_SETTINGS_READ_FAILED`、`500 DOCKER_SETTINGS_APPLY_FAILED`、`500 DOCKER_RESTART_FAILED`。
@@ -137,6 +137,8 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 统一约定：
 
 - 前缀 `/api/`；**所有接口要求管理员**：`X-Ffos-User` 非空且 `X-Ffos-Role == "admin"`，否则 401 `AUTH_REQUIRED` / 403 `FORBIDDEN`（由 ffos 网关注入，不信任客户端自带头）。
+- 信任边界：应用只信任 ffos 网关作为客户端；`config.listen()` 在 `net.Listen("unix", ...)` 后立即 `os.Chmod(socketPath, 0o600)`（chmod 失败则关闭 listener 报错），阻止本机其他用户绕过网关直接连接并伪造管理员头；root 网关与同用户本地开发（`ffos-app dev`）仍可连接。
+- WebSocket 同源校验：`wsUpgrader.CheckOrigin` 在升级前校验 `Origin`——缺少 Origin 头（CLI/非浏览器客户端/测试）放行；存在时解析出的 Host 必须与请求 `Host` 大小写不敏感一致，否则返回 403，防止跨站 WebSocket 劫持（CSWSH）。
 - 请求体上限 1 MiB（Compose 文件同为 1 MiB），JSON 错误信封 `{"error":{"code":"...","message":"..."}}`。
 - Docker Engine API 版本通过 `/_ping` 的 `API-Version` 响应头协商（前缀 `/v1.XX`），连接失败返回 503 `DOCKER_UNAVAILABLE`；Docker 404→404 `NOT_FOUND`、400→400 `BAD_REQUEST`、409/304→409 `CONFLICT`、其余→502 `DOCKER_ERROR`。
 - 路径参数容器 id/name 需匹配 `^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`；镜像引用匹配 `^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$`；Compose 项目名匹配 `^[a-z0-9][a-z0-9_-]{0,62}$`。
@@ -169,6 +171,7 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 Compose 项目规则（决策）：
 
 - 列表来源合并两处：`<FFOS_APP_DATA_DIR>/compose/<name>/docker-compose.yml` 存在的目录（`managed: true`，`composeFile` 为相对项目目录的文件名 `docker-compose.yml`，即使尚未 `up` 也列出，`runningCount: 0`）；以及容器标签 `com.docker.compose.project=<name>` 聚合出的项目。
+- `managedComposeProject` 以 `os.Lstat` 校验项目目录必须位于 composeRoot 内、为真实目录（拒绝符号链接与普通文件）且 `docker-compose.yml` 为普通文件；扫描（`scanManagedComposeProjects`）复用同一判定，动作/日志/删除与保存路径也拒绝穿过符号链接目录写入。
 - 仅由标签发现、无管理文件的项目 `managed: false`、`composeFile: ""`，只展示容器与状态；对其执行动作/日志/删除返回 `400 COMPOSE_NOT_MANAGED`，可调用 `POST /api/compose` 保存同名文件将其变为 managed。
 
 WebSocket 协议：
@@ -176,13 +179,14 @@ WebSocket 协议：
 - **日志**（容器/Compose）：服务端→客户端文本帧 JSON `{type:"log",stream:"stdout"|"stderr",text:"<一行>"}`、`{type:"error",code,message}`、`{type:"end"}` 后正常关闭；客户端可发 `{type:"close"}`。容器日志 Docker 日志流 `Tty=false` 时按 8 字节头（streamType 1/2 + 4 字节大端长度）解复用；`Tty=true` 时全按 stdout。Compose 日志以 `docker compose ... logs --tail N [--follow] --no-color` 运行并合并 stdout/stderr 到同一流，因此 `stream` 固定为 `stdout`。单行超过 64 KiB 截断。Docker `tail` 范围 0–5000（Compose 同用该范围，缺省 200）。
 - **镜像拉取**：服务端→客户端 `{type:"progress",status,id?,progress?,current?,total?}`、`{type:"done"}`、`{type:"error",code,message}`；客户端无须发送消息。
 - **终端**：客户端→服务端 `{type:"input",data}`、`{type:"resize",cols,rows}`、`{type:"close"}`；服务端→客户端 `{type:"output",stream:"stdout"|"stderr",data}`、`{type:"exit",code?}`、`{type:"error",code,message}`。
-- 终端实现：exec 会话在内存表中登记 `execId → {containerID, owner, tty, createdAt}`（TTL 1h，定时清理），WS 只允许发起人附加；通过 Unix socket 向 Docker 发 `POST /exec/{id}/start`（`Connection: Upgrade`、`Upgrade: tcp`）建立原始流；resize 调用 `POST /exec/{id}/resize?h=rows&w=cols`；`tty=false` 时解复用 stream 头。
+- 终端实现：exec 会话在内存表中登记 `execId → {containerID, owner, tty, createdAt}`（TTL 1h，惰性清理：在 `Add`/`Get` 时清理过期条目；WebSocket 结束或客户端断开后立即 `Delete`），WS 只允许发起人附加；通过 Unix socket 向 Docker 发 `POST /exec/{id}/start`（`Connection: Upgrade`、`Upgrade: tcp`）建立原始流；resize 调用 `POST /exec/{id}/resize?h=rows&w=cols`；`tty=false` 时解复用 stream 头。客户端断开时读循环会取消上下文并关闭 exec 流（`sync.Once` 防重复关闭），确保主循环不会阻塞在 `stream.Write` 上。
 
 ### 5. 前端与 ffos 平台交互
 
 - 应用内资源与 API 一律使用相对路径（Vite `base: './'`、Vue Router hash 路由），适配 `/apps/<id>/` 子路径。
 - 设置页直接以同源浏览器会话调用 ffos API：先 `GET /api/v1/auth/me` 取 `csrfToken`，写操作带 `X-CSRF-Token`；接口 404/不可用时（如 `ffos-app dev`）设置页降级为只读展示 `/api/system/info`，不阻塞其他页面。
-- 主题：监听 Host Bridge `ffos:context`（`v: 1`）的 `theme`/`locale`，缺省不依赖宿主也能渲染。
+- 主题：监听 Host Bridge `ffos:context`（`v: 1`）的 `theme`；`locale` 当前未使用（仅应用 theme），缺省不依赖宿主也能渲染。
+- 确认弹窗：ffos 桌面 iframe sandbox 不含 `allow-modals`，原生 `alert/confirm/prompt` 被禁用（`confirm` 恒返回 `false`）。应用提供 `frontend/src/confirm.ts`（`askConfirm`/`resolveConfirm` 单例状态）与 `frontend/src/components/ConfirmDialog.vue`（挂载于 `App.vue`），组件带 `role="dialog"`、`aria-modal="true"`，支持 ESC/取消按钮/遮罩点击关闭、打开时聚焦确认按钮、防重复结算；容器/镜像/Compose/网络删除与清理、设置保存均改用应用内确认框。
 
 ## 数据结构
 
@@ -201,7 +205,7 @@ WebSocket 协议：
 4. **容器终端**：`POST /api/containers/{id}/exec` 创建并登记 exec 会话 → 浏览器连 `WS /api/exec/{execId}` → 后端以 `Upgrade: tcp` 附加 Docker exec 流 → 双向转发 input/output/resize；流结束发 `exit`。
 5. **镜像拉取**：`WS /api/images/pull?image=...` → Docker `/images/create?fromImage=...&tag=...` → 将进度 JSON 归一化推送，完成后发 `done`。
 6. **Compose**：`POST /api/compose` 校验名称并写文件（`0700` 目录、`0600` 文件）→ 动作接口以固定 argv 执行 `docker compose -p <name> -f <file> <fixed action>`（`SysProcAttr{Setpgid:true}`，超时 120s 杀进程组）→ 返回退出码/输出（非零退出码仍 200）；删除先固定 argv `down`，正常结束后 `files=1` 删除目录；日志流以合并 stdout/stderr 的 `logs --tail N [--follow] --no-color` 运行并逐行推送（`stream` 固定 `stdout`）；`docker compose` 缺失（启动探测失败）时返回 503 `COMPOSE_UNAVAILABLE`。
-7. **Daemon 设置**：设置页 `GET /api/v1/docker/settings`（管理员）→ 返回白名单字段与 `status.active`；`PATCH`（管理员 + CSRF）→ 校验字段 → 读 daemon.json（保留未知键）→ 原子写 + `.bak` → `systemctl restart docker` → 成功回 200 并写审计；重启失败恢复旧文件并回 500 `DOCKER_RESTART_FAILED`。
+7. **Daemon 设置**：设置页 `GET /api/v1/docker/settings`（管理员）→ 返回白名单字段与 `status.active`；`PATCH`（管理员 + CSRF）→ 校验字段 → 读 daemon.json（保留未知键）→ 原子写 + `.bak` → `systemctl restart docker` → 成功回 200 并写审计；重启失败恢复旧文件并尽力 `systemctl start docker` 恢复服务，仍回 500 `DOCKER_RESTART_FAILED` 并在消息中说明恢复结果。
 
 ## 依赖
 
@@ -215,10 +219,10 @@ WebSocket 协议：
 
 - ffos manifest：v1/v2 正常解析、v1 带权限拒绝、v2 权限白名单/重复/静态应用拒绝、未知权限拒绝。
 - ffos 安装/单元：含 docker 权限 unit 含 `SupplementaryGroups=docker`；无权限输出不变；缺 docker 组或 socket 时安装失败且无副作用。
-- ffos 设置 API：管理员与普通用户、CSRF、字段校验边界、未知键保留、原子写、重启失败回滚、审计记录、不可读 daemon.json。
-- 应用后端：管理员鉴权（401/403）、路径/名称校验、Docker 错误映射；基于假 Docker API（httptest，Unix 或 TCP）覆盖容器/镜像/网络/Compose 接口；WebSocket 日志/终端/拉取协议（gorilla 客户端测试）；exec 会话归属与 TTL。
+- ffos 设置 API：管理员与普通用户、CSRF、字段校验边界、未知键保留、原子写、重启失败回滚+恢复启动（成功/失败分支）、并发 Patch 串行化、审计记录、不可读 daemon.json。
+- 应用后端：管理员鉴权（401/403）、路径/名称校验、Docker 错误映射；基于假 Docker API（httptest，Unix 或 TCP）覆盖容器/镜像/网络/Compose 接口；WebSocket 日志/终端/拉取协议（gorilla 客户端测试）、同源 Origin 校验；exec 会话归属与 TTL、客户端断开解除流写入阻塞；Unix socket `0600` 权限；Compose 符号链接项目目录拒绝。
 - Compose：名称校验、文件写入位置与权限、固定 argv 构造（注入 runner）、CLI 缺失返回 503。
-- 前端：`npm run type-check` 与 `npm run build` 通过；页面在 `/apps/<id>/` 子路径与无宿主上下文下均可渲染。
+- 前端：`npm run type-check` 与 `npm run build` 通过；确认弹窗逻辑 Node 测试（`frontend/scripts/confirm-test.mjs`）与 iframe sandbox 浏览器验证；页面在 `/apps/<id>/` 子路径与无宿主上下文下均可渲染。
 - 集成冒烟（本机 Docker）：`ffos-app dev` 下完成容器列表/启动停止/日志/终端、镜像拉取删除、网络创建删除、Compose up/down。
 
 ## 修改日志
@@ -227,3 +231,4 @@ WebSocket 协议：
 | --- | --- | --- |
 | 2026-12-23 | 0.1.0 | 初稿：REQ-001 / TASK-001 详细设计 |
 | 2026-12-23 | 0.1.0 | 同步实现细节：容器动作合并路由、镜像拉取 GET/WS、Compose 日志合并输出与退出语义、打包排除项与产物说明 |
+| 2026-12-23 | 0.1.0 | 最终整分支审查修复：补充 socket 0600 信任边界、WS 同源 Origin 校验、exec 惰性清理与断开关闭流、Compose 符号链接目录拒绝、daemon 重启失败回滚恢复、应用内确认弹窗、locale 未使用说明与 `.claude` 打包排除 |

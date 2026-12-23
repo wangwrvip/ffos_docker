@@ -1,0 +1,164 @@
+=== APP FINAL VERIFICATION 2026-12-23T12:55:02+08:00 ===
+--- gofmt -l server ---
+[gofmt exit=0]
+--- go vet ./... ---
+[vet exit=0]
+--- make test ---
+CGO_ENABLED=0 go test ./...
+ok  	github.com/wangwrvip/ffos_docker/server	0.089s
+[make test exit=0]
+--- go test -race ./server/... ---
+ok  	github.com/wangwrvip/ffos_docker/server	1.285s
+[race exit=0]
+--- make web-test ---
+cd frontend && npm run type-check
+
+> ffos-docker-ui@0.1.0 type-check
+> vue-tsc --noEmit
+
+cd frontend && node scripts/confirm-test.mjs
+confirm logic test: PASS
+[web-test exit=0]
+--- make web-build ---
+cd frontend && npm run build
+
+> ffos-docker-ui@0.1.0 build
+> vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 52 modules transformed.
+rendering chunks...
+computing gzip size...
+../ui/index.html                                 0.40 kB │ gzip:  0.28 kB
+../ui/assets/ContainerDetailView-DYP7pi_n.css    4.15 kB │ gzip:  1.67 kB
+../ui/assets/index-DhD3s93i.css                  9.64 kB │ gzip:  2.69 kB
+../ui/assets/api-ANpAERYg.js                     2.14 kB │ gzip:  1.04 kB
+../ui/assets/NetworksView-sQTYnIQK.js            3.78 kB │ gzip:  1.77 kB
+../ui/assets/ImagesView-DHy1imkq.js              5.15 kB │ gzip:  2.53 kB
+../ui/assets/SettingsView-kFaHC8_d.js            7.55 kB │ gzip:  3.07 kB
+../ui/assets/ComposeView-hcl4VyXW.js             9.08 kB │ gzip:  3.80 kB
+../ui/assets/ContainersView-B8FDx4TC.js          9.55 kB │ gzip:  3.88 kB
+../ui/assets/index-DlurieCr.js                 103.38 kB │ gzip: 40.15 kB
+../ui/assets/ContainerDetailView-BsZS8uhD.js   302.37 kB │ gzip: 76.36 kB
+✓ built in 1.69s
+[web-build exit=0]
+--- bash -n scripts/pack-app.sh ---
+[bash -n exit=0]
+--- make pack ---
+cd frontend && npm run build
+
+> ffos-docker-ui@0.1.0 build
+> vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 52 modules transformed.
+rendering chunks...
+computing gzip size...
+../ui/index.html                                 0.40 kB │ gzip:  0.28 kB
+../ui/assets/ContainerDetailView-DYP7pi_n.css    4.15 kB │ gzip:  1.67 kB
+../ui/assets/index-DhD3s93i.css                  9.64 kB │ gzip:  2.69 kB
+../ui/assets/api-ANpAERYg.js                     2.14 kB │ gzip:  1.04 kB
+../ui/assets/NetworksView-sQTYnIQK.js            3.78 kB │ gzip:  1.77 kB
+../ui/assets/ImagesView-DHy1imkq.js              5.15 kB │ gzip:  2.53 kB
+../ui/assets/SettingsView-kFaHC8_d.js            7.55 kB │ gzip:  3.07 kB
+../ui/assets/ComposeView-hcl4VyXW.js             9.08 kB │ gzip:  3.80 kB
+../ui/assets/ContainersView-B8FDx4TC.js          9.55 kB │ gzip:  3.88 kB
+../ui/assets/index-DlurieCr.js                 103.38 kB │ gzip: 40.15 kB
+../ui/assets/ContainerDetailView-BsZS8uhD.js   302.37 kB │ gzip: 76.36 kB
+✓ built in 1.65s
+mkdir -p bin
+CGO_ENABLED=0 go build -trimpath -o bin/server ./server
+mkdir -p dist
+./scripts/pack-app.sh . dist/com.ffos.docker.opkg
+已生成应用包：dist/com.ffos.docker.opkg
+[pack exit=0]
+--- opkg content check ---
+145 /tmp/opkg-list.txt
+  OK manifest.json
+  OK icon.svg
+  OK bin/server
+  OK ui/index.html
+ui assets count: 11
+forbidden matches: NONE
+--- doc_lint ---
+汇总：0 error，0 warning，0 条被基线抑制
+[doc_lint exit=0]
+--- doc_symbols ---
+文档：README.md
+[PASS] [file      ] manifest.json
+-> manifest.json
+[PASS] [file      ] icon.svg
+-> icon.svg
+[PASS] [file      ] server/main.go
+-> server/main.go
+[PASS] [file      ] frontend/package.json
+-> frontend/package.json
+[PASS] [file      ] scripts/pack-app.sh
+-> scripts/pack-app.sh
+[PASS] [file      ] Makefile
+-> Makefile
+[PASS] [file      ] docs/开发文档/详细设计/docker/README.md
+-> docs/开发文档/详细设计/docker/README.md
+[PASS] [file      ] docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md
+-> docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md
+文档：docs/开发文档/概要设计.md
+[PASS] [function  ] NewApp
+-> server/app.go:39
+[PASS] [regex     ] DockerClient
+-> server/dockerclient.go:54
+[PASS] [function  ] main
+-> server/main.go:94
+[PASS] [variable  ] defaultPort
+-> server/main.go:14
+[PASS] [regex     ] FFOS_APP_SOCKET
+-> server/main.go:45
+[PASS] [regex     ] FFOS_APP_PORT
+-> server/main.go:46
+[PASS] [regex     ] FFOS_APP_DATA_DIR
+-> server/main.go:50
+[PASS] [regex     ] FFOS_DOCKER_SOCKET
+-> server/main.go:54
+汇总：16 PASS / 0 FAIL / 0 SKIP
+[doc_symbols exit=0]
+--- post-doc-edit doc_lint ---
+汇总：0 error，0 warning，0 条被基线抑制
+[doc_lint exit=0]
+--- post-doc-edit doc_symbols ---
+文档：README.md
+[PASS] [file      ] manifest.json
+-> manifest.json
+[PASS] [file      ] icon.svg
+-> icon.svg
+[PASS] [file      ] server/main.go
+-> server/main.go
+[PASS] [file      ] frontend/package.json
+-> frontend/package.json
+[PASS] [file      ] scripts/pack-app.sh
+-> scripts/pack-app.sh
+[PASS] [file      ] Makefile
+-> Makefile
+[PASS] [file      ] docs/开发文档/详细设计/docker/README.md
+-> docs/开发文档/详细设计/docker/README.md
+[PASS] [file      ] docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md
+-> docs/开发文档/需求分析/REQ-001-ffos-docker-manager.md
+文档：docs/开发文档/概要设计.md
+[PASS] [function  ] NewApp
+-> server/app.go:39
+[PASS] [regex     ] DockerClient
+-> server/dockerclient.go:54
+[PASS] [function  ] main
+-> server/main.go:94
+[PASS] [variable  ] defaultPort
+-> server/main.go:14
+[PASS] [regex     ] FFOS_APP_SOCKET
+-> server/main.go:45
+[PASS] [regex     ] FFOS_APP_PORT
+-> server/main.go:46
+[PASS] [regex     ] FFOS_APP_DATA_DIR
+-> server/main.go:50
+[PASS] [regex     ] FFOS_DOCKER_SOCKET
+-> server/main.go:54
+汇总：16 PASS / 0 FAIL / 0 SKIP
+[doc_symbols exit=0]
