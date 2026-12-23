@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ffos App</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; }
+    main { max-width: 720px; margin: 48px auto; padding: 0 20px; }
+    h1 { font-size: 24px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 16px 20px; margin: 16px 0; }
+    button { margin: 4px 8px 4px 0; padding: 8px 14px; border-radius: 8px; border: 0; cursor: pointer; background: #3b82f6; color: #fff; }
+    pre { white-space: pre-wrap; word-break: break-all; margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ffos 独立应用示例</h1>
+    <div class="card">
+      <p>页面通过子路径加载，API 使用相对地址 <code>api/hello</code>。</p>
+      <button id="btn-title" type="button">设置窗口标题</button>
+      <button id="btn-notify" type="button">发送通知</button>
+    </div>
+    <div class="card">
+      <pre id="output">等待上下文…</pre>
+    </div>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>

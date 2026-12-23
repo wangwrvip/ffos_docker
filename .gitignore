@@ -1,0 +1,12 @@
+bin/*
+!bin/server
+dist/
+.ffos-dev/
+*.opkg
+
+# 本机凭据文件（绝不提交）
+fnos.host
+
+# >>> doc-kit begin >>>
+docs/开发文档/记忆/草稿本.md
+# <<< doc-kit end <<<

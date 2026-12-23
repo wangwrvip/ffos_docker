@@ -1,0 +1,61 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "P=\"${CLAUDE_PROJECT_DIR}/tools/doc_kit/doc_hooks.py\"; [ -f \"$P\" ] || exit 0; V='import sys; sys.exit(sys.version_info[0] != 3)'; if python3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec python3 \"$P\" session-start; elif python -c \"$V\" </dev/null >/dev/null 2>&1; then exec python \"$P\" session-start; elif py -3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec py -3 \"$P\" session-start; fi; exit 0"
+          }
+        ],
+        "matcher": "startup|resume|clear|compact|fork"
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "P=\"${CLAUDE_PROJECT_DIR}/tools/doc_kit/doc_hooks.py\"; [ -f \"$P\" ] || exit 0; V='import sys; sys.exit(sys.version_info[0] != 3)'; if python3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec python3 \"$P\" prompt-submit; elif python -c \"$V\" </dev/null >/dev/null 2>&1; then exec python \"$P\" prompt-submit; elif py -3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec py -3 \"$P\" prompt-submit; fi; exit 0"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 20,
+            "command": "P=\"${CLAUDE_PROJECT_DIR}/tools/doc_kit/doc_hooks.py\"; [ -f \"$P\" ] || exit 0; V='import sys; sys.exit(sys.version_info[0] != 3)'; if python3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec python3 \"$P\" post-tool; elif python -c \"$V\" </dev/null >/dev/null 2>&1; then exec python \"$P\" post-tool; elif py -3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec py -3 \"$P\" post-tool; fi; exit 0"
+          }
+        ],
+        "matcher": "Edit|Write"
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "P=\"${CLAUDE_PROJECT_DIR}/tools/doc_kit/doc_hooks.py\"; [ -f \"$P\" ] || exit 0; V='import sys; sys.exit(sys.version_info[0] != 3)'; if python3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec python3 \"$P\" pre-compact; elif python -c \"$V\" </dev/null >/dev/null 2>&1; then exec python \"$P\" pre-compact; elif py -3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec py -3 \"$P\" pre-compact; fi; exit 0"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "P=\"${CLAUDE_PROJECT_DIR}/tools/doc_kit/doc_hooks.py\"; [ -f \"$P\" ] || exit 0; V='import sys; sys.exit(sys.version_info[0] != 3)'; if python3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec python3 \"$P\" stop; elif python -c \"$V\" </dev/null >/dev/null 2>&1; then exec python \"$P\" stop; elif py -3 -c \"$V\" </dev/null >/dev/null 2>&1; then exec py -3 \"$P\" stop; fi; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

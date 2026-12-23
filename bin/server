@@ -1,0 +1,4 @@
+#!/bin/sh
+# ffos-app-unbuilt-placeholder: 请先执行 make build，构建后会覆盖本占位脚本
+echo "bin/server 尚未构建，请先执行 make build" >&2
+exit 1

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "com.example.app",
+  "name": "Example App",
+  "version": "0.1.0",
+  "description": "Example App ffos app",
+  "icon": "icon.svg",
+  "trust": "trusted",
+  "entry": {
+    "type": "iframe",
+    "path": "/"
+  },
+  "service": {
+    "command": [
+      "bin/server"
+    ],
+    "upstream": {
+      "kind": "unix"
+    }
+  }
+}

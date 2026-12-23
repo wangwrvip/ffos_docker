@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "language": "zh",
+  "docs_root": "docs/开发文档",
+  "rules": {},
+  "limits": {
+    "index_line_chars": 200,
+    "index_file_chars": 20000,
+    "progress_entries": 100,
+    "progress_entry_lines": 60,
+    "memory_total_lines": 2000,
+    "memory_chapter_lines": 400,
+    "task_archive_days": 90,
+    "task_archive_keep": 100,
+    "progress_archive_keep": 30
+  },
+  "memory_keywords": [
+    "判据",
+    "反例",
+    "再评估",
+    "触发条件",
+    "适用条件",
+    "前提",
+    "否则",
+    "依据"
+  ],
+  "exclude": [],
+  "guard": {
+    "scope": "code",
+    "ignore": [
+      "docs/开发文档/**",
+      "tools/doc_kit/**",
+      ".claude/**"
+    ],
+    "max_blocks": 1,
+    "temp_keywords": [
+      "临时任务",
+      "不记进度"
+    ],
+    "temp_idle_seconds": 900,
+    "context_keywords": [
+      "上下文不足",
+      "上下文不够",
+      "上下文快满",
+      "上下文要溢出"
+    ]
+  },
+  "hooks": {
+    "enabled": true
+  },
+  "flow": {
+    "modules": [],
+    "test_paths": [
+      "tests/**",
+      "test/**",
+      "**/test_*.py",
+      "**/*_test.py"
+    ],
+    "require_report": false,
+    "strict": false,
+    "trace_level": "warning",
+    "escalate_files": 6
+  },
+  "pre_compact_text": "[doc-kit] 写压缩摘要时逐项保留：当前任务的编号与名称；三个记忆文件的路径（见下一行）；已完成与未完成的步骤；待用户决策的问题（保留用户原话）；已跑过的验证命令与结果；用户在本会话里给出的设定与纠正。压缩后恢复工作时先读进度记忆的「正在执行」。"
+}
