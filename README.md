@@ -6,8 +6,9 @@
 
 ## 功能范围
 
-- **容器**：列表、详情、创建、启动/停止/重启、删除、日志流式查看、exec 交互终端（支持 resize）、一次性资源统计。
-- **镜像**：列表、拉取（WebSocket 进度流）、删除、清理。
+- **容器**：列表、详情、创建、启动/停止/重启、删除、日志流式查看、exec 交互终端（支持 resize）、一次性资源统计；创建支持名称、重启策略、网络、CPU/内存限制、端口映射、绑定挂载、环境变量、高权限（`privileged`）、Linux 能力增删（`capAdd`/`capDrop`）与启动命令。
+- **镜像**：列表、拉取（WebSocket 进度流）、运行、删除、清理（区分“清理悬空镜像”与“清理所有未使用镜像”）。镜像页每行提供「运行」：参考飞牛核心参数弹出配置窗口（容器名、重启策略、网络、CPU/内存、端口、存储映射与读写权限、环境变量、高权限、能力增删、启动命令、创建后立即启动），打开弹窗自动读取镜像声明的默认暴露端口并预填端口映射（本地端口默认等于容器端口，可修改/删除），悬空镜像按完整镜像 ID 运行；创建后启动失败时保留已创建容器并提示原因。
+- **镜像仓库**：搜索 Docker Hub 公开镜像仓库（关键词 + 分页；无关键词时默认展示按下载量排序的热门镜像列表）、查看仓库标签并选择标签拉取；仓库图标由后端从 Docker Hub 仓库页面获取并缓存（加载失败回退首字母图标）；后端直连 Docker Hub v2 API（支持 `HTTP(S)_PROXY` 环境变量；未配置时回退读取 `/etc/docker/daemon.json` 的 `proxies`，并可用 `FFOS_DOCKER_HUB_API` 覆盖 API 根地址）。
 - **Compose 项目**：创建/保存 compose 文件、列表、up/down/stop/start/restart/build、日志流、删除；仅 ffos 数据目录下托管的项目可执行动作。
 - **网络**：列表、创建、删除。
 - **系统信息与设置**：展示 Docker 版本、API 版本、存储驱动、data-root、镜像源；设置页通过 ffos 平台 API 读写 `daemon.json` 白名单字段（`registry-mirrors`、`proxies`、`data-root`、`live-restore`）。
@@ -29,7 +30,7 @@
 
 ```bash
 make web-install   # 安装前端依赖（npm ci）
-make web-test      # 前端类型检查（vue-tsc --noEmit）与确认弹窗逻辑测试
+make web-test      # 前端类型检查（vue-tsc --noEmit）、确认弹窗与容器运行表单逻辑测试
 make web-build     # 构建前端资源到 ui/
 make build         # 构建 Go 后端到 bin/server
 make test          # 运行后端 Go 测试
