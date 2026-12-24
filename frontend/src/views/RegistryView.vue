@@ -49,7 +49,7 @@ function markLogoFailed(repository: string): void {
 /** 搜索总页数（至少为 1，便于分页按钮显示）。 */
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 
-/** 执行仓库搜索并更新列表；关键词为空时请求默认热门列表（按下载量排序）。 */
+/** 执行仓库搜索并更新列表；关键词为空时请求 Docker Hub 默认推荐排序的热门列表。 */
 async function search(targetPage = 1): Promise<void> {
   const q = query.value.trim()
   if (q.length > 128) {
@@ -281,7 +281,7 @@ function handleKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown, true)
-  // 页面打开即加载默认热门列表（按下载量排序），无需先输入关键词。
+  // 页面打开即加载默认热门列表（Docker Hub 默认推荐排序），无需先输入关键词。
   void search(1)
 })
 
@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
           v-model="query"
           class="input"
           type="text"
-          placeholder="输入镜像关键词，例如 nginx、redis；留空按下载量显示热门镜像"
+          placeholder="输入镜像关键词，例如 nginx、redis；留空显示热门镜像"
           :disabled="loading"
           aria-label="镜像仓库搜索关键词"
         />
@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
           {{ loading ? '加载中…' : '搜索' }}
         </button>
       </div>
-      <p class="muted small">数据来自 Docker Hub 公开仓库；不输入关键词时展示按下载量排序的热门镜像，公开镜像无需登录即可拉取。</p>
+      <p class="muted small">数据来自 Docker Hub 公开仓库；不输入关键词时展示 Docker Hub 默认推荐排序的热门镜像，公开镜像无需登录即可拉取。</p>
     </form>
 
     <div v-if="pulling || pullDone || pullLines.length > 0 || pullError" class="card">
@@ -342,7 +342,7 @@ onBeforeUnmount(() => {
         <div class="card-head">
           <div class="muted small">
             <template v-if="lastQuery">关键词「{{ lastQuery }}」共 {{ total.toLocaleString() }} 个仓库</template>
-            <template v-else>热门镜像（按下载量排序）共 {{ total.toLocaleString() }} 个仓库</template>
+            <template v-else>热门镜像（Docker Hub 推荐）共 {{ total.toLocaleString() }} 个仓库</template>
           </div>
           <div class="page-actions">
             <button

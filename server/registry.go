@@ -407,12 +407,13 @@ func (c *HubRegistryClient) getJSON(ctx context.Context, relPath string, out any
 }
 
 // SearchRepositories 调用 Docker Hub 搜索接口并归一化结果。
-// query 为空时使用 query=* 并按拉取数降序（ordering=-pull_count）获取默认热门镜像列表。
+// query 为空时使用 query=* 获取默认热门镜像列表，沿用 Docker Hub 默认搜索排序；
+// 不追加 ordering=-pull_count，避免按可刷量的下载数排序而放大低质量镜像（与飞牛默认列表一致）。
 func (c *HubRegistryClient) SearchRepositories(ctx context.Context, query string, page, pageSize int) (RegistrySearchResult, error) {
 	params := url.Values{}
 	if query == "" {
+		// 空关键词使用通配查询；不指定 ordering，沿用 Docker Hub 默认相关度/推荐排序。
 		params.Set("query", "*")
-		params.Set("ordering", "-pull_count")
 	} else {
 		params.Set("query", query)
 	}
@@ -775,7 +776,7 @@ func parseRegistryPagination(r *http.Request, defaultSize, maxSize int) (page, p
 }
 
 // validRegistryQuery 校验搜索关键词：原始值不含控制字符，去除首尾空白后长度不超过上限。
-// 空字符串合法，表示请求默认的热门镜像列表（按下载量排序）。
+// 空字符串合法，表示请求默认的热门镜像列表（沿用 Docker Hub 默认推荐排序）。
 func validRegistryQuery(raw string) bool {
 	for _, r := range raw {
 		if unicode.IsControl(r) {

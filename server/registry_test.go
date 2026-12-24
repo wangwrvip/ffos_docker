@@ -562,7 +562,7 @@ func TestHubRegistryClientRequestsAndMapping(t *testing.T) {
 
 	// 非官方仓库应保持 user/app 原路径，不再补 library/。
 	_, _ = client.ListTags(context.Background(), "user/app", 1, 50)
-	// 空关键词应转成 query=* 且按拉取数降序请求默认列表。
+	// 空关键词应转成 query=*，沿用 Docker Hub 默认搜索排序（与飞牛一致，不强制按下载量排序）。
 	_, _ = client.SearchRepositories(context.Background(), "", 1, 20)
 	mu.Lock()
 	defer mu.Unlock()
@@ -570,7 +570,7 @@ func TestHubRegistryClientRequestsAndMapping(t *testing.T) {
 		"/v2/search/repositories/?page=2&page_size=5&query=nginx",
 		"/v2/repositories/library/nginx/tags?page=1&page_size=50",
 		"/v2/repositories/user/app/tags?page=1&page_size=50",
-		"/v2/search/repositories/?ordering=-pull_count&page=1&page_size=20&query=%2A",
+		"/v2/search/repositories/?page=1&page_size=20&query=%2A",
 	}
 	if len(requests) != len(wantRequests) {
 		t.Fatalf("requests = %v, want %v", requests, wantRequests)
