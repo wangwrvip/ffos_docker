@@ -27,6 +27,7 @@
 | 编号 | 标题 | 需求 | 设计 | 用例 | 审核 | 模块 | 状态 | 档位 | 文档 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-001 | ffos Docker 管理应用 | 需求分析/REQ-001-ffos-docker-manager.md | 详细设计/docker/README.md | 详细设计/测试设计/用例/docker.md | 规范/文档审核报告_20261223.md | docker | 已完成 | full | [plans/TASK-001.md](plans/TASK-001.md) |
+| TASK-002 | 容器页操作对齐飞牛（打开链接、Shell 等） | 需求分析/REQ-002-container-actions.md | 详细设计/docker/README.md | 详细设计/测试设计/用例/docker.md | 规范/文档审核报告_20261223_TASK-002.md | docker | 已完成 | native | — |
 
 关联列写相对文档根的纯文本路径；没有的写 `—`。若用 Markdown 链接，链接按本文件所在目录解析，用 `../` 指回文档根。纯重构 / 杂务的需求列写 `—`。
 
@@ -35,15 +36,18 @@
 | 编号 | 标题 | 状态 | 文档链接 |
 | --- | --- | --- | --- |
 | TASK-001 | ffos Docker 管理应用 | 已完成 | 详细设计/docker/README.md |
+| TASK-002 | 容器页操作对齐飞牛（打开链接、Shell 等） | 已完成 | 详细设计/docker/README.md |
 
 ### 按模块
 
 | 模块 | 编号 | 标题 | 状态 |
 | --- | --- | --- | --- |
 | docker | TASK-001 | ffos Docker 管理应用 | 已完成 |
+| docker | TASK-002 | 容器页操作对齐飞牛（打开链接、Shell 等） | 已完成 |
 
 ### 按阶段
 
 | 阶段 | 编号 | 标题 | 状态 |
 | --- | --- | --- | --- |
 | 设计 | TASK-001 | ffos Docker 管理应用 | 已完成 |
+| 设计 | TASK-002 | 容器页操作对齐飞牛（打开链接、Shell 等） | 已完成 |

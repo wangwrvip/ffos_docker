@@ -163,7 +163,7 @@ PATCH /api/v1/docker/settings   → requireAdmin + requireCSRF
 | WS | `/api/images/pull?image=<ref>` | 拉取镜像并推送进度（GET 升级 WebSocket，握手前校验镜像引用） |
 | POST | `/api/images/remove` | 删除镜像：`{id:"<镜像id或引用>",force?:false}` |
 | POST | `/api/images/prune` | 清理镜像：`{all?:true}` → `{spaceReclaimed:N}` |
-| GET | `/api/registry/search?q=&page=&pageSize=` | 搜索 Docker Hub 公开仓库：`q` 可省略或为空（此时上游请求 `query=*&ordering=-pull_count` 返回按下载量排序的热门列表），非空时去空白后 1..128 字符且原始值不含控制字符；`page` 1..1000 缺省 1；`pageSize` 1..50 缺省 20 → `{total,page,pageSize,results:[{name,shortDescription,stars,pulls,official,automated}]}` |
+| GET | `/api/registry/search?q=&page=&pageSize=` | 搜索 Docker Hub 公开仓库：`q` 可省略或为空（此时上游请求 `query=*`，沿用 Docker Hub 默认推荐排序返回热门列表，与飞牛一致），非空时去空白后 1..128 字符且原始值不含控制字符；`page` 1..1000 缺省 1；`pageSize` 1..50 缺省 20 → `{total,page,pageSize,results:[{name,shortDescription,stars,pulls,official,automated}]}` |
 | GET | `/api/registry/tags?repository=&page=&pageSize=` | 列出仓库标签：`repository` 匹配 `^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)?$` 且不含 `..`、长度 ≤255，单段名称按 `library/<name>` 查询；`pageSize` 1..100 缺省 50 → `{total,page,pageSize,results:[{name,size,updatedAt,digest}]}` |
 | GET | `/api/registry/logo?repository=` | 返回仓库图标二进制：后端读取 Docker Hub 仓库页（官方 `/_/<name>`、其他 `/r/<ns>/<name>`）中 `rel=preload`、`as=image` 的 `href`，仅允许 `*.cloudfront.net`、`gravatar.com`、`*.githubusercontent.com` 与同网页主机；图片上限 2 MiB，仅接受 png/jpeg/webp/gif/x-icon（拒绝 SVG）；内存缓存 24h（含负缓存，最多 256 条）；响应带 `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: private, max-age=86400`；无图标或类型非法→404 `NOT_FOUND` |
 | GET | `/api/networks` | 网络列表 |
@@ -191,7 +191,7 @@ WebSocket 协议：
 ### 5. 前端与 ffos 平台交互
 
 - 应用自身资源与 API 请求使用相对路径（Vite `base: './'`、Vue Router hash 路由），适配 `/apps/<id>/` 子路径；ffos 平台 API 固定为同源根路径（`/api/v1/auth/me`、`/api/v1/docker/settings`，不属于应用前缀，故使用绝对路径作为明确例外）。
-- 镜像仓库页：路由 `/registry`（导航「镜像仓库」），打开即调用 `/api/registry/search` 加载默认热门列表（按下载量排序），搜索框可输入关键词过滤（每页 20）；仓库卡片通过 `<img loading="lazy">` 请求 `/api/registry/logo?repository=<仓库>` 展示仓库图标，加载失败时回退首字母占位；点击仓库打开标签弹窗调用 `/api/registry/tags`（每页 50，Escape/遮罩/关闭按钮关闭），选择标签后复用 `/api/images/pull` WebSocket 展示拉取进度并可取消；不调用原生对话框；标签弹窗带 `role="dialog"`/`aria-modal="true"`；通用格式化函数位于 `frontend/src/format.ts`。
+- 镜像仓库页：路由 `/registry`（导航「镜像仓库」），打开即调用 `/api/registry/search` 加载默认热门列表（Docker Hub 默认推荐排序），搜索框可输入关键词过滤（每页 20）；仓库卡片通过 `<img loading="lazy">` 请求 `/api/registry/logo?repository=<仓库>` 展示仓库图标，加载失败时回退首字母占位；点击仓库打开标签弹窗调用 `/api/registry/tags`（每页 50，Escape/遮罩/关闭按钮关闭），选择标签后复用 `/api/images/pull` WebSocket 展示拉取进度并可取消；不调用原生对话框；标签弹窗带 `role="dialog"`/`aria-modal="true"`；通用格式化函数位于 `frontend/src/format.ts`。
 - 设置页直接以同源浏览器会话调用 ffos API：先 `GET /api/v1/auth/me` 取 `csrfToken`，写操作带 `X-CSRF-Token`；接口 404/不可用时（如 `ffos-app dev`）设置页降级为只读展示 `/api/system/info`，不阻塞其他页面。
 - 主题：监听 Host Bridge `ffos:context`（`v: 1`）的 `theme`；`locale` 当前未使用（仅应用 theme），缺省不依赖宿主也能渲染。
 - 本地镜像运行：`/images` 每行（含悬空镜像）提供「运行」按钮，点击打开 `ContainerRunDialog`（`role="dialog"`、`aria-modal="true"`，支持 Escape/遮罩/关闭按钮，打开聚焦容器名输入并默认选中）。打开弹窗即调用 `GET /api/images/inspect?id=<imageId 或镜像引用>` 读取镜像声明的默认暴露端口，成功后将每个端口预填为「本地端口=容器端口」的端口映射动态行（协议沿用端口协议，按端口/协议排序，已存在相同容器端口与协议的行不重复添加），提示“已按镜像默认暴露端口预填端口映射（本地端口默认与容器端口相同，可修改或删除）”；镜像无暴露端口时提示可手动添加；加载失败仅显示错误不阻塞手动配置与提交。弹窗参数参考飞牛核心项：镜像标签（多标签时下拉选择，悬空镜像使用完整 `sha256:` 镜像 ID；容器名默认由镜像末段推导）、重启策略（`no`/`always`/`on-failure`/`unless-stopped`）、网络（默认网络为 `network:""`；下拉仅列出自定义网络，内置 `bridge`/`host`/`none` 不列入，不提供 host/none 模式）、CPU 限制（核，换算 `nanoCpus`）、内存限制（MiB，换算字节）、端口映射（本地端口/容器端口/协议 tcp/udp/sctp 动态行）、存储映射（本地绝对路径/容器绝对路径/读写或只读动态行）、环境变量（变量名/值动态行）、高权限运行（`privileged`）、能力增删（逗号/空格分隔，前端转大写去重并校验）与启动命令（支持引号与反斜杠转义的确定性分词）；「创建后立即启动」默认勾选。表单校验与请求组装集中在 `frontend/src/containerForm.ts`（`buildContainerRunRequest`），空白动态行忽略，错误以中文提示展示；提交先 `POST /api/containers`，若勾选立即启动再 `POST /api/containers/{id}/start`；启动失败时容器已创建，关闭弹窗后在页面展示错误并刷新镜像列表。暂不支持 GPU 设备映射、link 与多网络接入。
@@ -217,7 +217,7 @@ WebSocket 协议：
 5. **镜像拉取**：`WS /api/images/pull?image=...` → Docker `/images/create?fromImage=...&tag=...` → 将进度 JSON 归一化推送，完成后发 `done`。
 6. **Compose**：`POST /api/compose` 校验名称并写文件（`0700` 目录、`0600` 文件）→ 动作接口以固定 argv 执行 `docker compose -p <name> -f <file> <fixed action>`（`up` 追加 `-d`，即 `up -d`；`SysProcAttr{Setpgid:true}`，超时 120s 杀进程组）→ 返回退出码/输出（非零退出码仍 200）；删除先固定 argv `down`，正常结束后 `files=1` 删除目录；日志流以合并 stdout/stderr 的 `logs --tail N [--follow] --no-color` 运行并逐行推送（`stream` 固定 `stdout`）；`docker compose` 缺失（启动探测失败）时返回 503 `COMPOSE_UNAVAILABLE`。
 7. **Daemon 设置**：设置页 `GET /api/v1/docker/settings`（管理员）→ 返回白名单字段与 `status.active`；`PATCH`（管理员 + CSRF）→ 校验字段 → 读 daemon.json（保留未知键）→ 原子写 + `.bak` → `systemctl restart docker` → 成功回 200 并写审计；重启失败恢复旧文件并尽力 `systemctl start docker` 恢复服务，HTTP 统一回 500 `DOCKER_RESTART_FAILED`（消息 `failed to restart docker`，恢复细节保留在 `Store.Patch` 内部错误中）。
-8. **镜像仓库**：镜像仓库页打开加载默认热门列表 → `GET /api/registry/search`（未传 `q` 时后端以 `query=*&ordering=-pull_count` 请求 Docker Hub）→ 校验管理员/参数 → 归一化结果分页返回；输入关键词后按 `query=<关键词>` 搜索；列表项图标通过 `GET /api/registry/logo` 由后端抓取 Docker Hub 仓库页预加载图标并缓存后返回；选择仓库 → `GET /api/registry/tags` → 请求 `/v2/repositories/<library/或 namespace>/<name>/tags` → 返回标签列表；选择标签 → 复用 `WS /api/images/pull?image=<repo>:<tag>` 拉取并展示进度，完成后可跳转本地镜像页。
+8. **镜像仓库**：镜像仓库页打开加载默认热门列表 → `GET /api/registry/search`（未传 `q` 时后端以 `query=*` 请求 Docker Hub，沿用默认推荐排序）→ 校验管理员/参数 → 归一化结果分页返回；输入关键词后按 `query=<关键词>` 搜索；列表项图标通过 `GET /api/registry/logo` 由后端抓取 Docker Hub 仓库页预加载图标并缓存后返回；选择仓库 → `GET /api/registry/tags` → 请求 `/v2/repositories/<library/或 namespace>/<name>/tags` → 返回标签列表；选择标签 → 复用 `WS /api/images/pull?image=<repo>:<tag>` 拉取并展示进度，完成后可跳转本地镜像页。
 9. **本地镜像运行**：本地镜像页点击「运行」→ 弹窗并发加载网络列表与 `GET /api/images/inspect?id=<imageId>` → 将 `exposedPorts` 预填为端口映射行（默认本地端口=容器端口，可改可删）→ 用户提交后 `POST /api/containers` 创建 → 勾选「创建后立即启动」时再 `POST /api/containers/{id}/start`。
 
 ## 依赖
@@ -237,9 +237,40 @@ WebSocket 协议：
 - 应用后端：管理员鉴权（401/403）、路径/名称校验、Docker 错误映射；基于假 Docker API（httptest，Unix 或 TCP）覆盖容器/镜像/网络/Compose 接口；WebSocket 日志/终端/拉取协议（gorilla 客户端测试）、同源 Origin 校验；exec 会话归属与 TTL、客户端断开解除流写入阻塞；Unix socket `0600` 权限；Compose 符号链接项目目录拒绝。
 - Compose：名称校验、文件写入位置与权限、固定 argv 构造（注入 runner）、CLI 缺失返回 503。
 - 前端：`npm run type-check` 与 `npm run build` 通过；确认弹窗逻辑 Node 测试（`frontend/scripts/confirm-test.mjs`）、容器运行表单逻辑 Node 测试（`frontend/scripts/container-form-test.mjs`）与 iframe sandbox 浏览器验证；页面在 `/apps/<id>/` 子路径与无宿主上下文下均可渲染。
-- 镜像仓库：搜索/标签参数校验与分页边界、空关键词默认热门列表（`query=*&ordering=-pull_count`）、管理员鉴权、上游路径/查询参数构造（官方仓库补 `library/` 前缀）、字段归一化与时间解析、上游 404/429/5xx、非 JSON 响应与网络错误映射、daemon.json 代理读取/no-proxy/无效配置回退；仓库图标端点与客户端：页面预加载提取、域名白名单、SVG/非图片拒绝、大小限制、成功/负缓存与 404/网络/上游错误映射、前端图标失败回退；前端页面构建与类型检查。
+- 镜像仓库：搜索/标签参数校验与分页边界、空关键词默认热门列表（`query=*`，Docker Hub 默认推荐排序）、管理员鉴权、上游路径/查询参数构造（官方仓库补 `library/` 前缀）、字段归一化与时间解析、上游 404/429/5xx、非 JSON 响应与网络错误映射、daemon.json 代理读取/no-proxy/无效配置回退；仓库图标端点与客户端：页面预加载提取、域名白名单、SVG/非图片拒绝、大小限制、成功/负缓存与 404/网络/上游错误映射、前端图标失败回退；前端页面构建与类型检查。
 - 容器创建/运行参数：`TestCreateContainerValidationAndMapping` 覆盖 `privileged`/`capAdd`/`capDrop` 映射、能力名称大写/超长/非法字符校验；`buildContainerRunRequest` 覆盖完整/最小输入、空白行忽略、命令引号/转义分词、能力归一化去重及各字段中文校验错误；本机浏览器在 `ffos-app dev` 网关下通过镜像页「运行」弹窗自动预填 `nginx:alpine` 默认 `80/tcp` 端口行，修改本地端口为随机空闲端口后创建并启动，Docker inspect 验证高权限、能力、环境变量与端口映射；镜像 inspect 端点 `TestInspectImageDefaults` 覆盖默认端口排序/过滤非法键/取空数组/非法参数/管理员鉴权，`defaultPortRows` 覆盖默认端口到动态行转换。
 - 集成冒烟（本机 Docker）：`ffos-app dev` 下完成容器列表/启动停止/日志/终端、镜像拉取/运行/删除、网络创建删除、Compose up/down。
+
+## TASK-002：容器页快捷操作设计（已实施）
+
+本需求不新增后端接口，复用现有 `GET /api/containers`、详情页 exec/日志 WS 能力，主要改动集中在前端容器列表与详情路由联动；详细需求见 `需求分析/REQ-002-container-actions.md`。实现已落地：`frontend/src/containerActions.ts` 负责端口过滤、URL 构造、Host Bridge/独立页打开与 panel 白名单；`ContainersView.vue` 提供单端口「打开链接」按钮与多端口原生下拉、`Shell` 与 `日志` 入口；`ContainerDetailView.vue` 按 `?panel=terminal|logs` 自动启动现有终端/日志。
+
+### 职责与边界（TASK-002）
+
+- 容器列表（`frontend/src/views/ContainersView.vue`）新增三个快捷入口：
+  - 「打开链接」：仅运行中且存在有效 TCP 公开端口映射（`type==='tcp'`、`publicPort` 为 1-65535 整数）时显示；单端口直接打开，多端口使用原生下拉选择（展示 `publicPort → privatePort/tcp`）。
+  - 「Shell」：仅运行中显示；导航到 `/containers/<id>?panel=terminal`。
+  - 「日志」：任何状态显示；导航到 `/containers/<id>?panel=logs`。
+- 容器详情（`frontend/src/views/ContainerDetailView.vue`）读取白名单 query `panel`：`terminal` 时在详情加载后且容器运行中自动调用 `openTerminal()`；`logs` 时自动调用 `startLogs()`；未知值忽略。保留原有手动「打开终端」「开始日志」按钮与连接关闭/重连行为。
+- 新增纯逻辑模块 `frontend/src/containerActions.ts`：
+  - `listQuickAccessPorts(container)`：只保留运行中且 `publicPort` 为有效整数的 TCP 端口映射，返回稳定顺序的 `{publicPort, privatePort, protocol}`；非运行容器/无端口/非法端口返回空数组。
+  - `buildAccessURL(scheme, hostname, publicPort)`：仅接受 `http:`/`https:`、非空 hostname 与 1-65535 端口，生成 `scheme//hostname:port`（IPv6 hostname 由浏览器 `location.hostname` 原样带入），非法输入抛错，不做任意来源 URL。
+  - `panelFromQuery(value)`：只返回 `terminal`/`logs` 或其他 `''`。
+  - `openInHostOrTab(url)`：非 http/https 拒绝；在 iframe 中通过 `window.parent.postMessage({type:'ffos:open',v:1,appId:'com.ffos.docker',url}, '*')` 请求宿主打开（ffos `handleAppMessage` 会再次校验 `http(s)` 并 `window.open('_blank','noopener,noreferrer')`）；独立页面（`window.parent===window`）回退 `window.open(url,'_blank','noopener,noreferrer')`。
+- 不负责：复制/导出/重置/升级容器、后端 API、Docker 网络/端口探测；不读取容器 `ports[].ip` 构造 URL，也不支持 fnOS 的 `fnDomain` 映射。
+
+### 流程与安全要点（TASK-002）
+
+1. 列表加载 → 计算每行快捷访问端口；用户点击「打开链接」→ 单端口或多端口菜单选择 → 由当前页面协议/hostname + 公开端口构造目标 URL → Host Bridge `ffos:open` 或独立页 `window.open`。
+2. 点击 Shell/日志 → 跳转详情并携带 `panel` query；详情 `onMounted`/路由挂载先加载详情，再按白名单 query 自动执行对应启动动作，且通过 `disposed`/已启动状态防止卸载后启动或重复启动。
+3. sandbox `allow-popups` 缺失，禁止依赖 iframe 内 `window.open` 作为宿主环境主路径；`ffos:open` 之外不发送任何宿主消息；URL 仅由受校验的当前页面协议/hostname 与数字端口组成，拒绝 `javascript:` 等协议与越界端口。
+4. 错误与资源清理沿用详情页既有实现：自动启动的日志/终端 WebSocket 在离开页面时关闭、xterm 释放、定时器清理，不新增后端资源。
+
+### 测试要点（TASK-002）
+
+- `frontend/scripts/container-actions-test.mjs`：运行中/非运行容器过滤、无端口、非法 `publicPort`、多端口列表、IPv6 hostname、非法 URL scheme/端口拒绝、`panelFromQuery` 白名单、Host Bridge 消息载荷（`v:1`/`type:ffos:open`/`appId`/`url`）与独立页回退分支。
+- 浏览器冒烟：`ffos-app dev` 下验证列表快捷入口与多端口菜单；通过 sandbox iframe（含模拟宿主监听 `ffos:open`）验证不会调用被阻止的弹窗且消息 URL 正确；点击 Shell/日志验证详情自动打开终端/自动开始日志，已停止容器不显示 Shell；现有启停重启删除与详情按钮回归。
+- 后端无需新增接口，现有 `make test` 保持通过；前端 `vue-tsc --noEmit`、`make web-build`、`make pack` 通过。
 
 ## 修改日志
 
@@ -250,7 +281,10 @@ WebSocket 协议：
 | 2026-12-23 | 0.1.0 | 最终整分支审查修复：补充 socket 0600 信任边界、WS 同源 Origin 校验、exec 惰性清理与断开关闭流、Compose 符号链接目录拒绝、daemon 重启失败回滚恢复、应用内确认弹窗、locale 未使用说明与 `.claude` 打包排除 |
 | 2026-12-23 | 0.1.0 | 文档审核修订：对齐数据结构真实类型/字段与懒加载时机、v1 空 permissions 语义、校验规则边界、`.bak`/语义比较条件、Compose `up -d`、HTTP 通用重启错误信息、平台 API 绝对路径例外与方法签名 |
 | 2026-12-23 | 0.1.0 | 镜像页清理操作拆分为「清理悬空镜像」与「清理所有未使用镜像」两个入口，明确 `all:false`/`all:true` 语义与风险提示 |
-| 2026-12-23 | 0.1.0 | 新增镜像仓库功能：Docker Hub 公开仓库搜索与标签接口、前端 `/registry` 页面与标签弹窗、代理回退策略、错误映射与测试要点；无关键词时默认加载按下载量排序的热门列表 |
+| 2026-12-23 | 0.1.0 | 新增镜像仓库功能：Docker Hub 公开仓库搜索与标签接口、前端 `/registry` 页面与标签弹窗、代理回退策略、错误映射与测试要点；无关键词时默认加载 Docker Hub 推荐排序的热门列表 |
 | 2026-12-23 | 0.1.0 | 镜像仓库图标改为后端从 Docker Hub 仓库页获取并缓存（`/api/registry/logo`），前端展示真实仓库图标并在失败时回退首字母 |
 | 2026-12-23 | 0.1.0 | 本地镜像页新增「运行」与 `ContainerRunDialog`（飞牛核心参数），后端创建接口新增 `privileged`/`capAdd`/`capDrop` 校验与映射，前端新增 `containerForm.ts` 表单逻辑测试 |
 | 2026-12-23 | 0.1.0 | 新增 `GET /api/images/inspect` 返回镜像默认暴露端口；运行弹窗打开时自动预填端口映射行（本地端口默认等于容器端口，可改可删），补充 `defaultPortRows` 与接口测试记录 |
+| 2026-12-23 | 0.1.0 | 修正镜像仓库空关键词排序：移除 `ordering=-pull_count`，沿用 Docker Hub 默认推荐排序，避免刷下载量镜像占据前列；同步 UI 文案与测试 |
+| 2026-12-23 | 0.1.0 | 登记 TASK-002（native）：设计容器列表快捷访问/打开链接（Host Bridge `ffos:open`）、Shell、日志入口与详情 `panel` 自动启动流程（待实施） |
+| 2026-12-23 | 0.1.0 | 完成 TASK-002 实现：`containerActions.ts` + 列表快捷访问/Shell/日志入口 + 详情 `panel` 自动启动；新增逻辑测试与 sandbox iframe 浏览器冒烟记录 |
