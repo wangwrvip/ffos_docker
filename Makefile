@@ -19,11 +19,12 @@ web-install:
 web-build:
 	cd frontend && npm run build
 
-# 前端检查：类型检查（vue-tsc --noEmit）、应用内确认弹窗与容器运行表单逻辑测试。
+# 前端检查：类型检查（vue-tsc --noEmit）、应用内确认弹窗、容器运行表单与容器页快捷操作逻辑测试。
 web-test:
 	cd frontend && npm run type-check
 	cd frontend && node scripts/confirm-test.mjs
 	cd frontend && node scripts/container-form-test.mjs
+	cd frontend && node scripts/container-actions-test.mjs
 
 # 打包应用：先构建前端与后端，再生成 dist/<APP_ID>.opkg。
 pack: web-build build

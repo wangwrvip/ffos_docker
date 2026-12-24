@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { api, errorMessage, wsURL } from '../api'
+import { panelFromQuery } from '../containerActions'
 import type {
   ContainerDetail,
   ContainerStats,
@@ -387,10 +388,23 @@ function formatPercent(value: number): string {
 }
 
 onMounted(async () => {
+  // 列表「Shell/日志」入口通过 ?panel=terminal|logs 要求自动打开对应面板；未知值忽略。
+  const panel = panelFromQuery(route.query.panel)
   await loadDetail()
+  if (disposed || !detail.value) return
+  if (panel === 'terminal') {
+    if (detail.value.state.running) {
+      // 运行中才自动创建 exec 终端；已停止容器不发起注定失败的 Docker exec 请求。
+      await openTerminal()
+    } else {
+      termStatus.value = '容器未运行，无法自动打开终端'
+    }
+  } else if (panel === 'logs') {
+    startLogs()
+  }
   // 运行中的容器进入详情后自动开始统计轮询；已停止容器由用户手动开启。
   // 若加载详情期间已离开页面则不再启动轮询，避免定时器泄漏。
-  if (!disposed && detail.value?.state.running) {
+  if (!disposed && detail.value.state.running) {
     startStats()
   }
 })

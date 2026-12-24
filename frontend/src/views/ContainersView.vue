@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { api, errorMessage } from '../api'
 import { askConfirm } from '../confirm'
+import {
+  buildAccessURL,
+  listQuickAccessPorts,
+  openInHostOrTab,
+  type QuickAccessPort,
+} from '../containerActions'
 import type {
   ContainerPort,
   ContainerPortMapping,
@@ -11,6 +17,9 @@ import type {
   CreateContainerRequest,
 } from '../types'
 
+/** 容器列表数据与加载状态。 */
+/** 路由实例：用于携带 panel query 跳转容器详情。 */
+const router = useRouter()
 /** 容器列表数据与加载状态。 */
 const containers = ref<ContainerSummary[]>([])
 const loading = ref(false)
@@ -275,6 +284,43 @@ async function createContainer(): Promise<void> {
   }
 }
 
+/** 计算容器可用于快捷访问的 TCP 公开端口（仅运行中容器）。 */
+function quickPorts(c: ContainerSummary): QuickAccessPort[] {
+  return listQuickAccessPorts(c)
+}
+
+/** 打开指定公开端口：用当前页面协议/hostname 构造 URL，并走 Host Bridge 或独立页新标签。 */
+function openQuickAccess(port: QuickAccessPort): void {
+  error.value = ''
+  try {
+    const url = buildAccessURL(window.location.protocol, window.location.hostname, port.publicPort)
+    openInHostOrTab(url)
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
+}
+
+/** 多端口下拉选择后打开对应链接，并把选择框复位到提示项。 */
+function onQuickPortSelect(c: ContainerSummary, event: Event): void {
+  const select = event.target as HTMLSelectElement
+  if (select.value === '') return
+  const index = Number(select.value)
+  select.value = ''
+  const port = quickPorts(c)[index]
+  if (port) {
+    openQuickAccess(port)
+  }
+}
+
+/** 跳转到容器详情并携带 panel query，由详情页自动打开终端或日志。 */
+function goPanel(c: ContainerSummary, panel: 'terminal' | 'logs'): void {
+  error.value = ''
+  void router.push({
+    path: `/containers/${encodeURIComponent(c.id)}`,
+    query: { panel },
+  })
+}
+
 /** 对单个容器执行 start/stop/restart 动作，成功后刷新列表。 */
 async function runAction(c: ContainerSummary, action: 'start' | 'stop' | 'restart'): Promise<void> {
   if (busy[c.id]) return
@@ -448,6 +494,47 @@ onMounted(() => {
               <td class="mono small">{{ formatPorts(c.ports) }}</td>
               <td>
                 <div class="row-actions">
+                  <template v-if="quickPorts(c).length === 1">
+                    <button
+                      class="btn btn-small btn-secondary"
+                      type="button"
+                      @click="openQuickAccess(quickPorts(c)[0])"
+                    >
+                      打开链接
+                    </button>
+                  </template>
+                  <select
+                    v-else-if="quickPorts(c).length > 1"
+                    class="input quick-access-select"
+                    aria-label="打开链接"
+                    :value="''"
+                    @change="onQuickPortSelect(c, $event)"
+                  >
+                    <option value="" disabled>打开链接（{{ quickPorts(c).length }}）</option>
+                    <option
+                      v-for="(port, index) in quickPorts(c)"
+                      :key="`${port.publicPort}-${port.privatePort}`"
+                      :value="index"
+                    >
+                      {{ port.publicPort }} → {{ port.privatePort }}/tcp
+                    </option>
+                  </select>
+                  <button
+                    v-if="c.state === 'running'"
+                    class="btn btn-small btn-secondary"
+                    type="button"
+                    :disabled="!!busy[c.id]"
+                    @click="goPanel(c, 'terminal')"
+                  >
+                    Shell
+                  </button>
+                  <button
+                    class="btn btn-small btn-secondary"
+                    type="button"
+                    @click="goPanel(c, 'logs')"
+                  >
+                    日志
+                  </button>
                   <button
                     v-if="c.state !== 'running'"
                     class="btn btn-small btn-primary"
@@ -491,3 +578,14 @@ onMounted(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+/* 多端口快捷访问下拉：覆盖 .input 的 100% 宽度，保持与行内按钮紧凑一致。 */
+.quick-access-select {
+  width: auto;
+  min-width: 126px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+</style>
