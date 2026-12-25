@@ -16,7 +16,7 @@
 负责：
 
 - 应用清单（`com.ffos.docker`，`schemaVersion: 2`，`permissions: ["docker"]`）、打包与本地调试。
-- 打包：`make pack` 依赖前端构建产物 `ui/` 与 Go 后端 `bin/server`，生成 `dist/com.ffos.docker.opkg`；包根包含 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等，排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、`fnos.host`、`.claude`、`.doc-kit`、`.superpowers`。
+- 打包：`make pack` 依赖前端构建产物 `ui/` 与 Go 后端 `bin/server`，生成 `dist/com.ffos.docker.opkg`；脚本只打包运行时白名单 `manifest.json`、`icon.svg`、`bin/server`、`ui/`（`ui/index.html`、`ui/assets/*`），以及存在时的 `app-key.json`；`frontend/`、`server/`、`docs/`、`tools/`、`scripts/`、`Makefile`、`go.mod`/`go.sum`、`README.md`、`CLAUDE.md`、`AGENTS.md` 与本机凭据 `fnos.host` 等不入包；缺少 `bin/server`、`bin/server` 仍为占位脚本或缺少 `ui/` 时拒绝打包。
 - 容器：列表、详情、创建（支持网络、资源限制、端口、挂载、环境变量、高权限、能力增删与命令覆盖）、启动、停止、重启、删除、日志流、exec 终端、一次性资源统计。
 - 镜像：列表、拉取（进度流）、运行（每行「运行」弹窗自动预填镜像默认暴露端口并创建/可选启动容器）、删除、清理（前端提供“清理悬空镜像”与“清理所有未使用镜像”两个入口）。
 - 镜像仓库：搜索 Docker Hub 公开仓库（关键词 + 分页）、查看仓库标签（分页）、选择标签复用镜像拉取。
@@ -283,6 +283,7 @@ WebSocket 协议：
 | 2026-12-23 | 0.1.0 | 镜像页清理操作拆分为「清理悬空镜像」与「清理所有未使用镜像」两个入口，明确 `all:false`/`all:true` 语义与风险提示 |
 | 2026-12-23 | 0.1.0 | 新增镜像仓库功能：Docker Hub 公开仓库搜索与标签接口、前端 `/registry` 页面与标签弹窗、代理回退策略、错误映射与测试要点；无关键词时默认加载 Docker Hub 推荐排序的热门列表 |
 | 2026-12-23 | 0.1.0 | 镜像仓库图标改为后端从 Docker Hub 仓库页获取并缓存（`/api/registry/logo`），前端展示真实仓库图标并在失败时回退首字母 |
+| 2026-12-25 | 0.1.0 | 打包脚本收紧为运行时白名单：只打入 `manifest.json`、`icon.svg`、`bin/server`、`ui/` 与存在时的 `app-key.json`，不再把源码/文档/工具/本机凭据带入 `.opkg` |
 | 2026-12-23 | 0.1.0 | 本地镜像页新增「运行」与 `ContainerRunDialog`（飞牛核心参数），后端创建接口新增 `privileged`/`capAdd`/`capDrop` 校验与映射，前端新增 `containerForm.ts` 表单逻辑测试 |
 | 2026-12-23 | 0.1.0 | 新增 `GET /api/images/inspect` 返回镜像默认暴露端口；运行弹窗打开时自动预填端口映射行（本地端口默认等于容器端口，可改可删），补充 `defaultPortRows` 与接口测试记录 |
 | 2026-12-23 | 0.1.0 | 修正镜像仓库空关键词排序：移除 `ordering=-pull_count`，沿用 Docker Hub 默认推荐排序，避免刷下载量镜像占据前列；同步 UI 文案与测试 |

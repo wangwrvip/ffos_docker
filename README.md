@@ -38,7 +38,7 @@ make pack          # 构建前后端并生成 dist/com.ffos.docker.opkg
 make clean         # 清理 bin、dist、ui 与 frontend/node_modules
 ```
 
-`make pack` 调用的 `scripts/pack-app.sh` 以包根形式打入 `manifest.json`、`icon.svg`、`bin/server`、`ui/index.html`、`ui/assets/*` 等运行所需文件，并排除 `.git`、`node_modules`、`frontend/node_modules`、`dist`、`.ffos-dev`、`*.opkg`、本机凭据 `fnos.host` 以及本地开发/流程目录 `.claude`、`.doc-kit`、`.superpowers`；若 `bin/server` 仍是未构建的占位脚本会拒绝打包。
+`make pack` 调用的 `scripts/pack-app.sh` 只打包运行时白名单：`manifest.json`、`icon.svg`、`bin/server`、`ui/`（`ui/index.html`、`ui/assets/*`），以及存在时的 `app-key.json`；源码 `frontend/`、`server/`、文档 `docs/`、工具 `tools/`、脚本 `scripts/`、构建文件与本机凭据 `fnos.host` 等都不会进入 `.opkg`。`bin/server` 仍是未构建的占位脚本、缺少 `bin/server` 或缺少 `ui/` 目录时会拒绝打包并提示先执行对应构建命令。
 
 ## 本地开发与冒烟
 
